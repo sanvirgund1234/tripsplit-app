@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, Menu, Plane, Sparkles, X } from "lucide-react";
+import { Bell, Menu, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { isConfigured, supabase } from "@/lib/supabase";
 import type { Notification } from "@/lib/types";
@@ -9,7 +9,7 @@ import { timeAgo } from "./ui";
 export function Logo({ light }: { light?: boolean }) {
   return (
     <Link to="/" className="flex items-center gap-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white shadow-sm"><Plane size={18} className="-rotate-12" /></span>
+      <img src={`${import.meta.env.BASE_URL}logo-192.png`} alt="" width={40} height={40} className={`h-10 w-10 object-contain ${light ? "rounded-xl bg-white p-0.5" : ""}`} />
       <span className={`font-display text-lg font-extrabold tracking-tight ${light ? "text-white" : "text-ink"}`}>Trip<span className="text-mint">Split</span></span>
     </Link>
   );
