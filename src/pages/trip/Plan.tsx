@@ -1,4 +1,5 @@
-import { BedDouble, ExternalLink, Map, Plug, Utensils } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowRight, BedDouble, ExternalLink, Map, Plug, Utensils } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
 
@@ -13,11 +14,6 @@ export default function Plan() {
   const q = encodeURIComponent(trip.destination);
   const cards = [
     {
-      icon: BedDouble, title: "Hotels", status: "Provider not connected",
-      body: "Searching real hotels, photos, room types, breakfast options and booking needs a booking provider such as Booking.com Demand API, Expedia Rapid or Amadeus. Until one is connected, TripSplit won't show hotel inventory or claim any booking.",
-      link: { label: `Search hotels in ${trip.destination}`, href: `https://www.google.com/travel/hotels/${q}` },
-    },
-    {
       icon: Utensils, title: "Restaurants", status: "Provider not connected",
       body: "Nearby restaurants, cuisines, prices and group favorites need a places provider such as the Google Places API or Yelp Fusion.",
       link: { label: `Restaurants in ${trip.destination} on Google Maps`, href: `https://www.google.com/maps/search/restaurants+in+${q}` },
@@ -30,8 +26,17 @@ export default function Plan() {
   ];
   return (
     <div>
-      <PageHeader title="Plan your trip" subtitle="Hotels, restaurants and itineraries — coming as providers are connected." />
-      <div className="grid gap-5 md:grid-cols-3">
+      <PageHeader title="Plan your trip" subtitle="Find places to stay now. Restaurants and itineraries are coming." />
+      <Link to={`/stays?q=${q}&checkin=${trip.start_date}&checkout=${trip.end_date}`}
+        className="card mb-5 flex items-center gap-4 p-6 transition hover:shadow-md">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand"><BedDouble size={22} /></div>
+        <div className="flex-1">
+          <h3 className="text-lg font-bold">Hotels &amp; resorts near {trip.destination}</h3>
+          <p className="text-sm text-slate-600">See places to stay on a map, then check prices for your trip dates on Booking.com or Google.</p>
+        </div>
+        <ArrowRight size={20} className="text-brand" />
+      </Link>
+      <div className="grid gap-5 md:grid-cols-2">
         {cards.map(({ icon: Icon, title, status, body, link }) => (
           <div key={title} className="card flex flex-col p-6">
             <div className="flex items-center justify-between">

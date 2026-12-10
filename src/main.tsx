@@ -28,6 +28,7 @@ const Pricing = lazy(() => import("./pages/Static").then((m) => ({ default: m.Pr
 const Terms = lazy(() => import("./pages/Static").then((m) => ({ default: m.Terms })));
 const Privacy = lazy(() => import("./pages/Static").then((m) => ({ default: m.Privacy })));
 const Contact = lazy(() => import("./pages/Static").then((m) => ({ default: m.Contact })));
+const Stays = lazy(() => import("./pages/Stays"));
 const NotFound = lazy(() => import("./pages/Static").then((m) => ({ default: m.NotFound })));
 
 window.addEventListener("unhandledrejection", (e) => reportError("unhandledrejection", e.reason));
@@ -58,6 +59,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="join" element={<JoinTrip />} />
                 <Route path="join/:code" element={<JoinTrip />} />
                 <Route path="invite/:token" element={<AcceptInvite />} />
+                <Route path="stays" element={<Stays />} />
                 <Route path="assistant" element={<Assistant />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="login" element={<Login />} />
