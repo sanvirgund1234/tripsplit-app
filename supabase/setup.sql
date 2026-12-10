@@ -489,7 +489,7 @@ language sql immutable as $$
 $$;
 
 create or replace function public._new_invite_code() returns text
-language plpgsql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = public, extensions as $$
 declare
   v_letters constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ';  -- no I or O (easily confused with 1 and 0)
   v_code text;
@@ -731,7 +731,7 @@ begin
 end $$;
 
 create or replace function public.create_invitation(p_trip uuid, p_hours integer default 168, p_max_uses integer default 20)
-returns text language plpgsql security definer set search_path = public as $$
+returns text language plpgsql security definer set search_path = public, extensions as $$
 declare v_uid uuid := public.assert_active_user(); v_token text;
 begin
   if not public.is_trip_organizer(p_trip) then raise exception 'Only organizers can create invite links' using errcode = '42501'; end if;
@@ -755,7 +755,7 @@ end $$;
 
 -- Preview for a secure invitation link (token is 48 hex chars, cannot be guessed)
 create or replace function public.preview_invitation(p_token text) returns json
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare v_uid uuid := public.assert_active_user(); i public.invitations; t public.trips;
 begin
   select * into i from public.invitations where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex');
@@ -769,7 +769,7 @@ begin
 end $$;
 
 create or replace function public.accept_invitation(p_token text, p_display_name text, p_claim_member_id uuid default null)
-returns uuid language plpgsql security definer set search_path = public as $$
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
 declare v_uid uuid := public.assert_active_user(); i public.invitations; v_member uuid; v_name text;
 begin
   select * into i from public.invitations where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex') for update;
