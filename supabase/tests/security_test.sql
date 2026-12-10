@@ -131,3 +131,32 @@ select 'C is John' t, display_name from trip_members where user_id = auth.uid() 
 select 'C plan' t, plan_id from public.my_plan();
 reset role;
 select 'activity rows' t, count(*) from activity_logs;
+
+-- stay ideas
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into ctx select 'stay', public.share_stay((select trip from ids), 'Hotel Victor', 'hotel', '1144 Ocean Drive', 25.78, -80.13,
+  'https://example.com', 'https://www.booking.com/searchresults.html?ss=Hotel+Victor', 'way/301712972', 24900, 'night', 'Booking.com', 'Pool!');
+select pg_temp.expect_error($$select public.share_stay((select trip from ids), 'X', 'hotel', null, null, null, null, null, null, 100, null, null, null)$$, 'per night');
+select pg_temp.expect_error($$select public.share_stay((select trip from ids), 'X', 'hotel', null, null, null, 'javascript:alert(1)', null, null, null, null, null, null)$$, 'check');
+-- sharing the same place again updates it instead of duplicating
+select public.share_stay((select trip from ids), 'Hotel Victor', 'hotel', null, null, null, null, null, 'way/301712972', 89900, 'total', 'Google', null) = (select v::uuid from ctx where k='stay') as same_stay;
+select 'stay price' t, price_cents, price_basis, price_source from stay_ideas where id = (select v::uuid from ctx where k='stay');
+select 'votes after share' t, count(*) from stay_votes; -- 1 (sharer)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select 'C votes' t, public.toggle_stay_vote((select v::uuid from ctx where k='stay'));
+select 'C unvotes' t, public.toggle_stay_vote((select v::uuid from ctx where k='stay'));
+select pg_temp.expect_error($$select public.set_stay_status((select v::uuid from ctx where k='stay'), 'booked')$$, 'organizers');
+select pg_temp.expect_error($$select public.set_stay_status((select v::uuid from ctx where k='stay'), 'removed')$$, 'shared it');
+select pg_temp.expect_error($$insert into stay_ideas(trip_id, added_by_member, name) values ((select trip from ids), (select john from ids), 'direct')$$, 'permission');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.set_stay_status((select v::uuid from ctx where k='stay'), 'booked');
+select 'A notified' t, count(*) from notifications where type='stay_shared' and user_id = auth.uid();
+-- outsider (a fresh user) can't see or vote
+reset role;
+insert into auth.users(id,email,is_anonymous) values ('00000000-0000-0000-0000-00000000000e',null,true);
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select 'outsider sees stays' t, count(*) from stay_ideas; -- 0
+select pg_temp.expect_error($$select public.toggle_stay_vote((select v::uuid from ctx where k='stay'))$$, 'not allowed');
+reset role;

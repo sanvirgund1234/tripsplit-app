@@ -32,6 +32,10 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
     "payment.recorded": `A payment was recorded${amt}`,
     "payment.verified": `Payment confirmed${amt}`,
     "payment_request.created": `Payment requested${amt}`,
+    "stay.shared": `Shared a place to stay${d.name ? `: ${d.name}` : ""}`,
+    "stay.booked": `Marked as booked${d.name ? `: ${d.name}` : ""}`,
+    "stay.idea": `Unmarked booked${d.name ? `: ${d.name}` : ""}`,
+    "stay.removed": `Removed a place to stay${d.name ? `: ${d.name}` : ""}`,
     "admin.trip_approved": "Trip approved",
     "admin.trip_rejected": "Trip not approved",
   };

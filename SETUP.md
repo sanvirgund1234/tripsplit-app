@@ -66,6 +66,12 @@ npx supabase functions deploy assistant
 
 Until this is done, the AI Assistant page shows a clear "not connected" message instead of fake answers.
 
+## Database updates
+
+If you already ran `setup.sql`, run only the new update files below, once each, in Supabase > SQL Editor > New query:
+
+- `supabase/migrations/20261210000007_stay_ideas.sql` lets members share hotels and resorts with a trip, add the price they found, and like them. Until it runs, Find Stays still works, but "Share to trip" shows a message.
+
 ## What is intentionally not connected
 
 | Feature | Status | What it needs |

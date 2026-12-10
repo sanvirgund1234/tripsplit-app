@@ -1,7 +1,7 @@
-import { Link } from "react-router-dom";
-import { ArrowRight, BedDouble, ExternalLink, Map, Plug, Utensils } from "lucide-react";
+import { ExternalLink, Map, Plug, Utensils } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
+import { StayIdeas } from "./StayIdeas";
 
 /**
  * Stage 6 travel tools. These need real providers (hotel booking APIs, a places API).
@@ -27,15 +27,7 @@ export default function Plan() {
   return (
     <div>
       <PageHeader title="Plan your trip" subtitle="Find places to stay now. Restaurants and itineraries are coming." />
-      <Link to={`/stays?q=${q}&checkin=${trip.start_date}&checkout=${trip.end_date}`}
-        className="card mb-5 flex items-center gap-4 p-6 transition hover:shadow-md">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand"><BedDouble size={22} /></div>
-        <div className="flex-1">
-          <h3 className="text-lg font-bold">Hotels &amp; resorts near {trip.destination}</h3>
-          <p className="text-sm text-slate-600">See places to stay on a map, then check prices for your trip dates on Booking.com or Google.</p>
-        </div>
-        <ArrowRight size={20} className="text-brand" />
-      </Link>
+      <StayIdeas />
       <div className="grid gap-5 md:grid-cols-2">
         {cards.map(({ icon: Icon, title, status, body, link }) => (
           <div key={title} className="card flex flex-col p-6">

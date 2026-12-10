@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { BedDouble, ExternalLink, Globe, MapPin, Phone, Search, Star } from "lucide-react";
+import { BedDouble, Camera, ExternalLink, Globe, MapPin, Phone, Search, Share2, Star } from "lucide-react";
+import { ShareStayDialog } from "@/components/ShareStayDialog";
 import { EmptyState, ErrorBox, PageHeader, Spinner } from "@/components/ui";
 import { bookingLinks, findStays, geocode, KIND_LABEL, type Place, type Stay, type StayKind } from "@/lib/places";
 
@@ -29,6 +30,8 @@ export default function Stays() {
   const initial = params.get("q") ?? "";
   const checkin = params.get("checkin") ?? undefined;
   const checkout = params.get("checkout") ?? undefined;
+  const fromTrip = params.get("trip") ?? undefined;
+  const [sharing, setSharing] = useState<Stay | null>(null);
 
   const [query, setQuery] = useState(initial);
   const [radius, setRadius] = useState(5);
@@ -143,7 +146,7 @@ export default function Stays() {
               ) : (
                 <ul className="space-y-3 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1">
                   {shown.map((s) => <StayCard key={s.id} stay={s} area={area} checkin={checkin} checkout={checkout}
-                    active={selected === s.id} onSelect={() => setSelected(s.id)} />)}
+                    active={selected === s.id} onSelect={() => setSelected(s.id)} onShare={() => setSharing(s)} />)}
                 </ul>
               )}
             </div>
@@ -152,9 +155,12 @@ export default function Stays() {
             </div>
           </div>
 
+          <ShareStayDialog stay={sharing} defaultTripId={fromTrip} onClose={() => setSharing(null)}
+            bookingUrl={sharing ? bookingLinks(sharing, area, checkin, checkout).booking : ""} />
+
           <p className="mt-6 text-xs text-slate-500">
-            Places come from OpenStreetMap, so a few may be missing or out of date. TripSplit doesn't show prices or make bookings.
-            Use "Check prices" to see live rates and availability{checkin && checkout ? " for your trip dates" : ""} on the booking site.
+            Places come from OpenStreetMap, so a few may be missing or out of date. TripSplit doesn't make bookings.
+            Use "Check prices" to see live rates{checkin && checkout ? " for your trip dates" : ""}, then "Share to trip" to add a place and the price you found for your group to vote on.
           </p>
         </>
       )}
@@ -162,8 +168,8 @@ export default function Stays() {
   );
 }
 
-function StayCard({ stay, area, checkin, checkout, active, onSelect }: {
-  stay: Stay; area: string; checkin?: string; checkout?: string; active: boolean; onSelect: () => void;
+function StayCard({ stay, area, checkin, checkout, active, onSelect, onShare }: {
+  stay: Stay; area: string; checkin?: string; checkout?: string; active: boolean; onSelect: () => void; onShare: () => void;
 }) {
   const links = bookingLinks(stay, area, checkin, checkout);
   const ref = useRef<HTMLLIElement>(null);
@@ -183,10 +189,11 @@ function StayCard({ stay, area, checkin, checkout, active, onSelect }: {
       </div>
       <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
         <a href={links.booking} target="_blank" rel="noreferrer" className="btn-primary px-3 py-1.5 text-xs">Check prices <ExternalLink size={12} /></a>
-        <a href={links.google} target="_blank" rel="noreferrer" className="btn-secondary px-3 py-1.5 text-xs">Google <ExternalLink size={12} /></a>
+        <button type="button" onClick={onShare} className="btn-secondary px-3 py-1.5 text-xs"><Share2 size={12} /> Share to trip</button>
+        <a href={links.photos} target="_blank" rel="noreferrer" className="btn-secondary px-3 py-1.5 text-xs"><Camera size={12} /> Photos &amp; reviews</a>
+        <a href={links.google} target="_blank" rel="noreferrer" className="btn-secondary px-3 py-1.5 text-xs">Google prices <ExternalLink size={12} /></a>
         {stay.website && <a href={stay.website} target="_blank" rel="noreferrer" className="btn-secondary px-3 py-1.5 text-xs"><Globe size={12} /> Website</a>}
         {stay.phone && <a href={`tel:${stay.phone.replace(/[^\d+]/g, "")}`} className="btn-secondary px-3 py-1.5 text-xs"><Phone size={12} /> Call</a>}
-        <a href={links.map} target="_blank" rel="noreferrer" className="btn-secondary px-3 py-1.5 text-xs"><MapPin size={12} /> Map</a>
       </div>
     </li>
   );

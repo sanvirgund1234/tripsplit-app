@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeBalances, simplifyDebts } from "@shared/money.ts";
 import { errorMessage, supabase } from "./supabase";
 import { useAuth } from "./auth";
-import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, Trip } from "./types";
+import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, StayIdea, StayVote, Trip } from "./types";
 
 export interface TripData {
   trip: Trip | null;
@@ -14,6 +14,8 @@ export interface TripData {
   requests: PaymentRequest[];
   joinRequests: JoinRequest[];
   activity: Activity[];
+  stays: StayIdea[];
+  stayVotes: StayVote[];
   me: Member | null;
   isOrganizer: boolean;
   balances: Map<string, number>;
@@ -41,6 +43,8 @@ export function useTrip(tripId: string | undefined): TripData {
   const [requests, setRequests] = useState<PaymentRequest[]>([]);
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [stays, setStays] = useState<StayIdea[]>([]);
+  const [stayVotes, setStayVotes] = useState<StayVote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
@@ -48,7 +52,7 @@ export function useTrip(tripId: string | undefined): TripData {
 
   const reload = useCallback(async () => {
     if (!tripId || !user) return;
-    const [t, m, e, p, r, j, a] = await Promise.all([
+    const [t, m, e, p, r, j, a, si, sv] = await Promise.all([
       supabase.from("trips").select("*").eq("id", tripId).maybeSingle(),
       supabase.from("trip_members").select("*").eq("trip_id", tripId).order("created_at"),
       supabase.from("expenses").select(EXPENSE_SELECT).eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -56,6 +60,8 @@ export function useTrip(tripId: string | undefined): TripData {
       supabase.from("payment_requests").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
       supabase.from("join_requests").select("*").eq("trip_id", tripId).eq("status", "pending").order("created_at"),
       supabase.from("activity_logs").select("id, trip_id, actor_user_id, action, details, created_at").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(60),
+      supabase.from("stay_ideas").select("*").eq("trip_id", tripId).neq("status", "removed").order("created_at"),
+      supabase.from("stay_votes").select("stay_id, trip_id, member_id").eq("trip_id", tripId),
     ]);
     const firstError = [t, m, e, p, r, j, a].find((x) => x.error)?.error;
     if (firstError) setError(errorMessage(firstError));
@@ -70,6 +76,9 @@ export function useTrip(tripId: string | undefined): TripData {
     setRequests((r.data as PaymentRequest[]) ?? []);
     setJoinRequests((j.data as JoinRequest[]) ?? []);
     setActivity((a.data as Activity[]) ?? []);
+    // Stay ideas are optional: if the stay tables are not set up yet, the rest of the trip still works.
+    setStays(si.error ? [] : ((si.data as StayIdea[]) ?? []));
+    setStayVotes(sv.error ? [] : ((sv.data as StayVote[]) ?? []));
     setLoading(false);
   }, [tripId, user]);
 
@@ -80,7 +89,7 @@ export function useTrip(tripId: string | undefined): TripData {
     if (!tripId || !user) return;
     const schedule = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void reload(), 250); };
     const channel = supabase.channel(`trip-${tripId}`);
-    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests"]) {
+    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests", "stay_ideas", "stay_votes"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, schedule);
     }
     channel.on("postgres_changes", { event: "*", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, schedule);
@@ -99,10 +108,10 @@ export function useTrip(tripId: string | undefined): TripData {
     const debts = simplifyDebts(balances);
     const names = new Map(allMembers.map((m) => [m.id, m.display_name]));
     return {
-      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, me,
+      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, stays, stayVotes, me,
       isOrganizer: me?.role === "organizer", balances, debts,
       memberName: (id) => (id ? names.get(id) ?? "Former member" : "—"),
       loading, error, live, reload,
     };
-  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, user?.id, loading, error, live, reload]);
+  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, stays, stayVotes, user?.id, loading, error, live, reload]);
 }

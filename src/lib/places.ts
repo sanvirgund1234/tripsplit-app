@@ -198,6 +198,7 @@ export function bookingLinks(stay: Stay, area: string, checkin?: string, checkou
     booking: `https://www.booking.com/searchresults.html?ss=${q}${dates}`,
     google: `https://www.google.com/travel/search?q=${q}`,
     map: `https://www.openstreetmap.org/?mlat=${stay.lat}&mlon=${stay.lon}#map=17/${stay.lat}/${stay.lon}`,
+    photos: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${stay.name} ${stay.address ?? area}`)}`,
   };
 }
 

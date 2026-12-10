@@ -35,3 +35,11 @@ export interface Plan {
   id: string; name: string; description: string; price_cents: number; currency: string; billing_interval: "month" | "year";
   stripe_price_id: string | null; features: Record<string, boolean | number>; active: boolean; sort_order: number;
 }
+export interface StayIdea {
+  id: string; trip_id: string; added_by_member: string; name: string;
+  kind: "hotel" | "resort" | "motel" | "guest_house" | "hostel" | "apartment" | "other";
+  address: string | null; lat: number | null; lon: number | null; website: string | null; booking_url: string | null;
+  osm_id: string | null; price_cents: number | null; price_basis: "night" | "total" | null; price_source: string | null;
+  price_checked_at: string | null; note: string | null; status: "idea" | "booked" | "removed"; created_at: string;
+}
+export interface StayVote { stay_id: string; trip_id: string; member_id: string }
