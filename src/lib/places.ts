@@ -27,7 +27,7 @@ export interface Stay {
 }
 
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const OVERPASS = "https://overpass-api.de/api/interpreter";
 
 const PHOTON = "https://photon.komoot.io/api/";
 
@@ -124,23 +124,70 @@ export function parseStays(elements: OsmElement[], center: Place): Stay[] {
   return out.sort((a, b) => a.distanceKm - b.distanceKm);
 }
 
-export async function findStays(center: Place, radiusKm: number, signal?: AbortSignal): Promise<Stay[]> {
+async function findStaysOverpass(center: Place, radiusKm: number, signal?: AbortSignal): Promise<Stay[]> {
   const r = Math.round(radiusKm * 1000);
   const around = `(around:${r},${center.lat},${center.lon})`;
-  const query = `[out:json][timeout:25];(nwr["tourism"~"^(hotel|resort|motel|guest_house|hostel|apartment)$"]${around};nwr["leisure"="resort"]${around};);out center tags 300;`;
-  let lastError: unknown;
-  for (const endpoint of OVERPASS) {
-    try {
-      const res = await fetch(endpoint, { method: "POST", body: new URLSearchParams({ data: query }), signal });
-      if (!res.ok) throw new Error(`Map data service returned ${res.status}`);
-      const json = (await res.json()) as { elements: OsmElement[] };
-      return parseStays(json.elements ?? [], center);
-    } catch (e) {
-      if ((e as Error).name === "AbortError") throw e;
-      lastError = e;
-    }
+  const query = `[out:json][timeout:15];(nwr["tourism"~"^(hotel|resort|motel|guest_house|hostel|apartment)$"]${around};nwr["leisure"="resort"]${around};);out center tags 300;`;
+  // Overpass can be slow when busy; give up after 12s and use Photon instead.
+  const timeout = AbortSignal.timeout(12000);
+  const res = await fetch(OVERPASS, { method: "POST", body: new URLSearchParams({ data: query }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!res.ok) throw new Error(`Map data service returned ${res.status}`);
+  const json = (await res.json()) as { elements: OsmElement[] };
+  return parseStays(json.elements ?? [], center);
+}
+
+const PHOTON_SEARCHES: { q: string; tags: string[] }[] = [
+  { q: "hotel", tags: ["tourism:hotel"] },
+  { q: "resort", tags: ["tourism:resort", "leisure:resort", "tourism:hotel"] },
+  { q: "motel", tags: ["tourism:motel"] },
+  { q: "guest house", tags: ["tourism:guest_house"] },
+  { q: "hostel", tags: ["tourism:hostel"] },
+  { q: "apartment", tags: ["tourism:apartment"] },
+];
+
+/** Converts Photon results into the same shape Overpass gives, so one parser handles both. */
+export function photonToOsm(features: PhotonFeature[]): OsmElement[] {
+  return features.map((f) => {
+    const p = f.properties;
+    return {
+      type: p.osm_type ?? "x", id: Number(p.osm_id ?? 0),
+      lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+      tags: {
+        name: p.name, [p.osm_key ?? "tourism"]: p.osm_value,
+        "addr:housenumber": p.housenumber, "addr:street": p.street, "addr:city": p.city,
+      },
+    };
+  });
+}
+
+async function findStaysPhoton(center: Place, radiusKm: number, signal?: AbortSignal): Promise<Stay[]> {
+  const dLat = radiusKm / 111;
+  const dLon = radiusKm / (111 * Math.cos((center.lat * Math.PI) / 180));
+  const bbox = [center.lon - dLon, center.lat - dLat, center.lon + dLon, center.lat + dLat].map((n) => n.toFixed(5)).join(",");
+  const results = await Promise.allSettled(PHOTON_SEARCHES.map(async ({ q, tags }) => {
+    const tagParams = tags.map((t) => `&osm_tag=${encodeURIComponent(t)}`).join("");
+    const res = await fetch(`${PHOTON}?q=${encodeURIComponent(q)}&lat=${center.lat}&lon=${center.lon}&bbox=${bbox}${tagParams}&limit=50`, { signal });
+    if (!res.ok) throw new Error(`Location service returned ${res.status}`);
+    return ((await res.json()) as { features: PhotonFeature[] }).features ?? [];
+  }));
+  const ok = results.filter((r): r is PromiseFulfilledResult<PhotonFeature[]> => r.status === "fulfilled");
+  if (!ok.length) throw (results[0] as PromiseRejectedResult).reason;
+  return parseStays(photonToOsm(ok.flatMap((r) => r.value)), center).filter((s) => s.distanceKm <= radiusKm * 1.05);
+}
+
+/** Overpass first (it has websites, stars and phone numbers), Photon if Overpass is busy or down. */
+export async function findStays(center: Place, radiusKm: number, signal?: AbortSignal): Promise<Stay[]> {
+  try {
+    return await findStaysOverpass(center, radiusKm, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
   }
-  throw new Error(`Couldn't load places right now. ${lastError instanceof Error ? lastError.message : ""}`.trim());
+  try {
+    return await findStaysPhoton(center, radiusKm, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error("Couldn't load places right now. Please try again in a moment.");
+  }
 }
 
 /** Links to real booking/search sites. TripSplit never books or quotes prices itself. */

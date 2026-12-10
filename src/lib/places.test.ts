@@ -25,3 +25,15 @@ describe("parseStays", () => {
     expect(bookingLinks(s, "Miami", "2027-01-10").booking).not.toContain("checkin");
   });
 });
+
+describe("photonToOsm", () => {
+  it("maps Photon features so parseStays can read them", async () => {
+    const { photonToOsm } = await import("./places");
+    const stays = parseStays(photonToOsm([
+      { geometry: { coordinates: [-80.13, 25.791] }, properties: { osm_type: "W", osm_id: "9", osm_key: "tourism", osm_value: "hotel", name: "Hotel Victor", housenumber: "1144", street: "Ocean Drive", city: "Miami Beach" } },
+      { geometry: { coordinates: [-80.13, 25.792] }, properties: { osm_type: "N", osm_id: "10", osm_key: "leisure", osm_value: "resort", name: "Eden Roc" } },
+    ]), center);
+    expect(stays.map((s) => [s.name, s.kind])).toEqual([["Hotel Victor", "hotel"], ["Eden Roc", "resort"]]);
+    expect(stays[0].address).toBe("1144 Ocean Drive, Miami Beach");
+  });
+});
