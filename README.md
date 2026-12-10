@@ -5,7 +5,7 @@
 TripSplit is a group travel and shared-expense app: create a trip for your group, invite friends with a
 4-letter code, log who paid what, and see exactly who owes whom, updated live on everyone's device.
 
-Live site: https://sanvirgund1234.github.io/tripsplit-app/
+Live site: https://tripsplitapp.github.io/
 
 ## Features
 

@@ -20,8 +20,8 @@ People can create and join trips without registering. That uses Supabase anonymo
 
 **Authentication → URL Configuration**
 
-- **Site URL:** `https://sanvirgund1234.github.io/tripsplit-app/`
-- **Redirect URLs:** add `https://sanvirgund1234.github.io/tripsplit-app/**`
+- **Site URL:** `https://tripsplitapp.github.io/`
+- **Redirect URLs:** add `https://tripsplitapp.github.io/**`
 
 (Used by email confirmation and sign-in links.)
 
