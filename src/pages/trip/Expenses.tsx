@@ -1,0 +1,180 @@
+import { useMemo, useState } from "react";
+import { ChevronDown, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
+import { CATEGORIES, formatMoney } from "@shared/money.ts";
+import ExpenseForm from "@/components/ExpenseForm";
+import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
+import { errorMessage, rpc } from "@/lib/supabase";
+import type { Expense } from "@/lib/types";
+import { Avatar, EmptyState, formatDate, Modal, PageHeader, Spinner, useToast } from "@/components/ui";
+import { useTripContext } from "./TripLayout";
+import { categoryLabel } from "./Dashboard";
+
+export default function Expenses() {
+  const t = useTripContext();
+  const { trip, me, members, expenses, deletedExpenses, payments, memberName, isOrganizer } = t;
+  const toast = useToast();
+  const [editing, setEditing] = useState<Expense | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [payDialog, setPayDialog] = useState<PaymentDialogState | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Expense | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("all");
+  const [person, setPerson] = useState("all");
+  const [showDeleted, setShowDeleted] = useState(false);
+
+  const list = useMemo(() => (showDeleted ? deletedExpenses : expenses).filter((e) =>
+    (cat === "all" || e.category === cat) &&
+    (person === "all" || e.payers.some((p) => p.member_id === person) || e.participants.some((p) => p.member_id === person)) &&
+    (!q || e.description.toLowerCase().includes(q.toLowerCase()) || (e.notes ?? "").toLowerCase().includes(q.toLowerCase()))
+  ), [expenses, deletedExpenses, showDeleted, cat, person, q]);
+
+  if (!trip) return null;
+  const canWrite = trip.status === "active" && !!me;
+  const total = list.reduce((a, e) => a + e.amount_cents, 0);
+
+  const doDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try { await rpc("delete_expense", { p_expense: confirmDelete.id }); toast("Expense deleted"); setConfirmDelete(null); void t.reload(); }
+    catch (e) { toast(errorMessage(e), "error"); } finally { setDeleting(false); }
+  };
+
+  /** Verified payments a participant made toward this specific expense. */
+  const paidToward = (e: Expense, memberId: string) =>
+    payments.filter((p) => p.expense_id === e.id && p.from_member_id === memberId && p.status === "succeeded").reduce((a, p) => a + p.amount_cents, 0);
+
+  return (
+    <div>
+      <PageHeader title="Expenses" subtitle={`${list.length} shown · ${formatMoney(total, trip.currency)}`}
+        actions={canWrite && <button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add expense</button>} />
+
+      <div className="card mb-5 grid gap-3 p-4 sm:grid-cols-4">
+        <div className="relative sm:col-span-2">
+          <Search size={16} className="absolute left-3 top-3 text-slate-400" />
+          <input className="input pl-9" placeholder="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <select className="input" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category">
+          <option value="all">All categories</option>
+          {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <select className="input" value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person">
+          <option value="all">Everyone</option>
+          {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+        </select>
+      </div>
+
+      {list.length === 0 ? (
+        <EmptyState icon={<Receipt />} title={showDeleted ? "No deleted expenses" : "No expenses found"} body={showDeleted ? undefined : "Add an expense or change the filters."} />
+      ) : (
+        <div className="card divide-y divide-slate-100 overflow-hidden">
+          {list.map((e) => {
+            const isOpen = open === e.id;
+            const canModify = canWrite && !e.deleted_at && (e.created_by === me?.user_id || isOrganizer);
+            const myShare = me ? e.participants.find((p) => p.member_id === me.id)?.share_cents ?? 0 : 0;
+            const iPaid = me ? e.payers.find((p) => p.member_id === me.id)?.amount_cents ?? 0 : 0;
+            const nonPayerShares = e.participants.filter((p) => !e.payers.some((x) => x.member_id === p.member_id) && p.share_cents > 0);
+            const settledCount = nonPayerShares.filter((p) => paidToward(e, p.member_id) >= p.share_cents).length;
+            return (
+              <div key={e.id}>
+                <button className="flex w-full items-center gap-4 p-4 text-left hover:bg-slate-50" onClick={() => setOpen(isOpen ? null : e.id)}>
+                  <div className="hidden h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-50 text-brand sm:flex">
+                    <span className="text-[10px] font-bold uppercase">{formatDate(e.expense_date, { month: "short" })}</span>
+                    <span className="font-display text-base font-extrabold leading-none">{formatDate(e.expense_date, { day: "numeric" })}</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}</div>
+                    <div className="truncate text-xs text-slate-500">
+                      <span className="sm:hidden">{formatDate(e.expense_date)} · </span>{categoryLabel(e.category)} · {e.payers.map((p) => memberName(p.member_id)).join(" & ")} paid
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-display font-extrabold">{formatMoney(e.amount_cents, trip.currency)}</div>
+                    {me && (myShare > 0 || iPaid > 0) && (
+                      <div className={`text-xs font-semibold ${iPaid - myShare >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                        {iPaid - myShare >= 0 ? `you lent ${formatMoney(iPaid - myShare, trip.currency)}` : `your share ${formatMoney(myShare, trip.currency)}`}
+                      </div>
+                    )}
+                  </div>
+                  <ChevronDown size={18} className={`shrink-0 text-slate-400 transition ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && (
+                  <div className="fade-in border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:px-6">
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Paid by</h4>
+                        <ul className="mt-2 space-y-1.5">
+                          {e.payers.map((p) => (
+                            <li key={p.member_id} className="flex items-center gap-2 text-sm"><Avatar name={memberName(p.member_id)} size={24} /> <span className="flex-1">{memberName(p.member_id)}</span> <b>{formatMoney(p.amount_cents, trip.currency)}</b></li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                          Owed ({e.split_type === "exact" ? "custom" : e.split_type}) {nonPayerShares.length > 0 && <span className="ml-1 normal-case text-slate-400">· {settledCount}/{nonPayerShares.length} paid back</span>}
+                        </h4>
+                        <ul className="mt-2 space-y-1.5">
+                          {e.participants.map((p) => {
+                            const isPayer = e.payers.some((x) => x.member_id === p.member_id);
+                            const back = paidToward(e, p.member_id);
+                            return (
+                              <li key={p.member_id} className="flex items-center gap-2 text-sm">
+                                <Avatar name={memberName(p.member_id)} size={24} />
+                                <span className="flex-1">{memberName(p.member_id)}{p.percent != null && <span className="text-slate-400"> · {Number(p.percent)}%</span>}</span>
+                                {!isPayer && p.share_cents > 0 && (back >= p.share_cents
+                                  ? <span className="chip bg-mint-50 text-emerald-700">Paid</span>
+                                  : back > 0 ? <span className="chip bg-amber-50 text-amber-700">Partly paid</span> : <span className="chip bg-slate-100 text-slate-600">Unpaid</span>)}
+                                <b>{formatMoney(p.share_cents, trip.currency)}</b>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    </div>
+                    {e.notes && <p className="mt-4 rounded-xl bg-white p-3 text-sm text-slate-600">{e.notes}</p>}
+                    <p className="mt-3 text-xs text-slate-400">
+                      Added by {members.find((m) => m.user_id === e.created_by)?.display_name ?? "a member"} · {formatDate(e.created_at)}
+                      {e.updated_by && ` · edited ${formatDate(e.updated_at)}`}{e.deleted_at && ` · deleted ${formatDate(e.deleted_at)}`}
+                    </p>
+                    {canWrite && !e.deleted_at && (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {me && myShare > 0 && iPaid === 0 && (
+                          <button className="btn-primary py-2" onClick={() => setPayDialog({ mode: "paid", otherMemberId: e.payers[0]?.member_id, amountCents: Math.max(myShare - paidToward(e, me.id), 0) || myShare, expenseId: e.id, expenseLabel: e.description })}>
+                            <HandCoins size={15} /> Pay my share
+                          </button>
+                        )}
+                        {me && iPaid > 0 && nonPayerShares.length > 0 && (
+                          <button className="btn-secondary py-2" onClick={() => {
+                            const first = nonPayerShares.find((p) => paidToward(e, p.member_id) < p.share_cents);
+                            setPayDialog({ mode: "request", otherMemberId: first?.member_id, amountCents: first ? first.share_cents - paidToward(e, first.member_id) : undefined, expenseId: e.id, expenseLabel: e.description });
+                          }}><Send size={15} /> Request payment</button>
+                        )}
+                        {canModify && <button className="btn-secondary py-2" onClick={() => setEditing(e)}><Pencil size={15} /> Edit</button>}
+                        {canModify && <button className="btn-danger py-2" onClick={() => setConfirmDelete(e)}><Trash2 size={15} /> Delete</button>}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <button className="btn-ghost mt-4 text-xs" onClick={() => setShowDeleted((s) => !s)}>
+        {showDeleted ? "Back to active expenses" : `View deleted expense history (${deletedExpenses.length})`}
+      </button>
+
+      <ExpenseForm open={adding || !!editing} expense={editing} onClose={() => { setAdding(false); setEditing(null); }} trip={trip} members={members} me={me} onSaved={() => void t.reload()} />
+      <PaymentDialog state={payDialog} onClose={() => setPayDialog(null)} trip={trip} members={members} me={me} onDone={() => void t.reload()} />
+      <Modal open={!!confirmDelete} onClose={() => setConfirmDelete(null)} title="Delete expense?">
+        <p className="text-sm text-slate-600">“{confirmDelete?.description}” will be removed from everyone's balances. It stays in the deleted history for the record.</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="btn-secondary" onClick={() => setConfirmDelete(null)}>Cancel</button>
+          <button className="btn bg-red-600 text-white hover:bg-red-700" disabled={deleting} onClick={() => void doDelete()}>{deleting && <Spinner />} Delete</button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

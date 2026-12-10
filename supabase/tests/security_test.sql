@@ -1,0 +1,133 @@
+\set ON_ERROR_STOP 1
+insert into auth.users(id,email,is_anonymous) values
+ ('00000000-0000-0000-0000-00000000000a',null,true),
+ ('00000000-0000-0000-0000-00000000000b',null,true),
+ ('00000000-0000-0000-0000-00000000000c',null,true),
+ ('00000000-0000-0000-0000-00000000000d','admin@example.com',false);
+insert into public.admin_accounts values ('00000000-0000-0000-0000-00000000000d');
+
+create or replace function pg_temp.as_user(u text) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claim.sub', u, false); end $$;
+create or replace function pg_temp.expect_error(sql text, pattern text) returns void language plpgsql as $$
+begin
+  begin execute sql; exception when others then
+    if sqlerrm !~* pattern then raise exception 'Expected error ~ "%", got "%"', pattern, sqlerrm; end if;
+    raise notice 'OK (denied): %', left(sqlerrm, 90); return; end;
+  raise exception 'Expected error ~ "%" but statement succeeded: %', pattern, sql;
+end $$;
+grant execute on all functions in schema pg_temp to authenticated;
+create temp table ctx(k text primary key, v text);
+grant all on ctx to authenticated;
+
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into ctx select 'trip', (r->>'trip_id') from (select public.create_trip('Miami Weekend','Miami, FL','2027-01-10','2027-01-13','Alex', array['Sarah','John','sarah',''], 'USD', 100000, null, true)::jsonb r) x;
+insert into ctx select 'code', invite_code from trips where id = (select v::uuid from ctx where k='trip');
+select 'members after create' as t, count(*) from trip_members where trip_id=(select v::uuid from ctx where k='trip');  -- expect 3
+
+-- outsider sees nothing
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select 'outsider sees trips' t, count(*) from trips; -- 0
+select 'outsider sees members' t, count(*) from trip_members; -- 0
+
+-- B looks up the code and requests to join as Sarah
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select 'lookup' t, public.lookup_trip_by_code(lower((select v from ctx where k='code')))::jsonb - 'trip_id' - 'start_date' - 'end_date';
+insert into ctx select 'sarah', id from (select (s->>'id') id from jsonb_array_elements((public.lookup_trip_by_code((select v from ctx where k='code'))::jsonb)->'open_spots') s where s->>'display_name'='Sarah') x;
+select 'join' t, public.request_to_join((select v from ctx where k='code'), 'Bea', (select v::uuid from ctx where k='sarah'))->>'status';
+select 'B sees trip before approval' t, count(*) from trips; -- 0
+select pg_temp.expect_error($$select public.decide_join_request((select id from join_requests limit 1), true)$$, 'organizer');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.decide_join_request((select id from join_requests where status='pending' limit 1), true);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select 'B sees trip after approval' t, count(*) from trips; -- 1
+select 'B member name' t, display_name from trip_members where user_id = '00000000-0000-0000-0000-00000000000b'; -- Sarah
+
+-- expenses
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into ctx select 'alex', id from trip_members where user_id='00000000-0000-0000-0000-00000000000a';
+insert into ctx select 'john', id from trip_members where display_name='John';
+create temp view ids as select (select v::uuid from ctx where k='trip') trip, (select v::uuid from ctx where k='alex') alex,
+  (select v::uuid from ctx where k='sarah') sarah, (select v::uuid from ctx where k='john') john;
+grant select on ids to authenticated;
+
+select pg_temp.expect_error($$select public.save_expense(trip,null,'Hotel',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',14000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',5000),jsonb_build_object('member_id',sarah,'share_cents',5000),jsonb_build_object('member_id',john,'share_cents',5000)),null) from ids$$, 'must add up');
+select pg_temp.expect_error($$select public.save_expense(trip,null,'Hotel',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',15000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',7000),jsonb_build_object('member_id',sarah,'share_cents',4000),jsonb_build_object('member_id',john,'share_cents',4000)),null) from ids$$, 'differ by at most');
+select pg_temp.expect_error($$select public.save_expense(trip,null,'Hotel',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',15000)),
+  jsonb_build_array(jsonb_build_object('member_id',gen_random_uuid(),'share_cents',15000)),null) from ids$$, 'member of this trip');
+insert into ctx select 'exp', public.save_expense(trip,null,'Hotel',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',15000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',5000),jsonb_build_object('member_id',sarah,'share_cents',5000),jsonb_build_object('member_id',john,'share_cents',5000)),
+  '11111111-1111-1111-1111-111111111111') from ids;
+-- duplicate submission returns the same id and does not create a second expense
+select 'duplicate returns same id' t, public.save_expense(trip,null,'Hotel',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',15000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',15000)),'11111111-1111-1111-1111-111111111111')::text = (select v from ctx where k='exp') from ids;
+select 'expense count' t, count(*) from expenses; -- 1
+-- percent split with multiple payers
+select 'percent ok' t, public.save_expense(trip,null,'Dinner',10001,'food','2027-01-11','tip incl','percent',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',6001),jsonb_build_object('member_id',sarah,'amount_cents',4000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',5001,'percent',50),jsonb_build_object('member_id',john,'share_cents',5000,'percent',50)),null) is not null from ids;
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.save_expense(trip,(select v::uuid from ctx where k='exp'),'Hotel!!',15000,'lodging','2027-01-10',null,'equal',
+  jsonb_build_array(jsonb_build_object('member_id',sarah,'amount_cents',15000)),
+  jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',15000)),null) from ids$$, 'Only the person');
+select pg_temp.expect_error($$select public.delete_expense((select v::uuid from ctx where k='exp'))$$, 'Only the person');
+select pg_temp.expect_error($$insert into expenses(trip_id,description,amount_cents,currency,expense_date,split_type,created_by) select trip,'x',1,'USD','2027-01-01','equal',auth.uid() from ids$$, 'permission denied');
+select pg_temp.expect_error($$update expense_participants set share_cents = 0$$, 'permission denied');
+select pg_temp.expect_error($$update profiles set suspended_at = null where id = auth.uid()$$, 'permission denied');
+update profiles set display_name = 'Bea' where id = auth.uid();
+
+-- payments: B (Sarah) says she paid Alex $50; must be verified by Alex
+insert into ctx select 'pay', public.record_offline_payment(trip, alex, 5000, null, 'venmo', null) from ids;
+select 'payment status' t, status from payments; -- awaiting_confirmation
+select pg_temp.expect_error($$select public.confirm_offline_payment((select v::uuid from ctx where k='pay'), true)$$, 'Only the person who received');
+select pg_temp.expect_error($$update payments set status='succeeded'$$, 'permission denied');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.confirm_offline_payment((select v::uuid from ctx where k='pay'), true);
+select 'payment status after confirm' t, status, verified_by is not null from payments;
+-- requests & reminders
+insert into ctx select 'req', public.create_payment_request(trip, john, 5000, null, 'hotel share') from ids;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.send_payment_reminder((select v::uuid from ctx where k='req'));
+select pg_temp.expect_error($$select public.send_payment_reminder((select v::uuid from ctx where k='req'))$$, '12 hours');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select 'B notifications' t, type, title from notifications order by created_at;
+
+-- outsider can't call member RPCs and gets rate limited on codes
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect_error($$select public.save_expense(trip,null,'x',100,'food','2027-01-10',null,'exact',
+  jsonb_build_array(jsonb_build_object('member_id',alex,'amount_cents',100)), jsonb_build_array(jsonb_build_object('member_id',alex,'share_cents',100)),null) from ids$$, 'not a member');
+select count(public.lookup_trip_by_code('ZZZ' || chr(65+g))) from generate_series(0,9) g;
+select pg_temp.expect_error($$select public.lookup_trip_by_code('QQQQ')$$, 'Too many');
+select pg_temp.expect_error($$select public.admin_stats()$$, 'Administrator');
+
+-- admin
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select 'admin stats' t, (public.admin_stats()::jsonb) - 'expense_volume_by_currency' ;
+select public.admin_set_setting('require_trip_approval', 'true');
+select 'admin users' t, count(*) from public.admin_list_users(null, 50, 0);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select 'pending trip status' t, public.create_trip('NYC','New York','2027-02-01','2027-02-03','Cam')::jsonb->>'status';
+select pg_temp.expect_error($$select public.save_expense((select id from trips where name='NYC'),null,'x',100,'food','2027-01-10',null,'exact','[]','[]',null)$$, 'waiting for approval');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select public.admin_decide_trip((select id from trips where name='NYC'), true);
+select 'after approve' t, status from trips where name='NYC';
+-- invitation link flow
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into ctx select 'tok', public.create_invitation(trip) from ids;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select 'preview' t, public.preview_invitation((select v from ctx where k='tok'))->>'name';
+select 'accept' t, public.accept_invitation((select v from ctx where k='tok'), null, (select john from ids)) = (select trip from ids);
+select 'C is John' t, display_name from trip_members where user_id = auth.uid() and trip_id=(select trip from ids);
+select 'C plan' t, plan_id from public.my_plan();
+reset role;
+select 'activity rows' t, count(*) from activity_logs;
