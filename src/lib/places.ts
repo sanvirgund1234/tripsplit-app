@@ -1,6 +1,6 @@
 /**
  * Real lodging data from OpenStreetMap (no API key needed).
- * - Nominatim turns a typed destination into coordinates.
+ * - Photon (or Nominatim as a backup) turns a typed destination into coordinates.
  * - Overpass returns hotels, resorts, motels and guest houses mapped around that point.
  * Nothing here is invented: no prices, ratings or availability. Those live on booking sites.
  */
@@ -29,13 +29,42 @@ export interface Stay {
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 
-export async function geocode(query: string, signal?: AbortSignal): Promise<Place | null> {
-  const url = `${NOMINATIM}?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { signal, headers: { "Accept-Language": navigator.language || "en" } });
-  if (!res.ok) throw new Error(`Location search failed (${res.status}). Try again in a moment.`);
+const PHOTON = "https://photon.komoot.io/api/";
+
+interface PhotonFeature { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }
+
+async function geocodePhoton(query: string, signal?: AbortSignal): Promise<Place | null> {
+  const res = await fetch(`${PHOTON}?limit=1&q=${encodeURIComponent(query)}`, { signal });
+  if (!res.ok) throw new Error(`Location search failed (${res.status})`);
+  const json = (await res.json()) as { features: PhotonFeature[] };
+  const f = json.features?.[0];
+  if (!f) return null;
+  const p = f.properties;
+  const label = [p.name, p.city !== p.name ? p.city : undefined, p.state, p.country].filter(Boolean).join(", ");
+  return { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], label: label || query };
+}
+
+async function geocodeNominatim(query: string, signal?: AbortSignal): Promise<Place | null> {
+  const res = await fetch(`${NOMINATIM}?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`, { signal });
+  if (!res.ok) throw new Error(`Location search failed (${res.status})`);
   const rows = (await res.json()) as { lat: string; lon: string; display_name: string }[];
   if (!rows.length) return null;
   return { lat: Number(rows[0].lat), lon: Number(rows[0].lon), label: rows[0].display_name };
+}
+
+/** Photon first (generous for apps), Nominatim as a backup. */
+export async function geocode(query: string, signal?: AbortSignal): Promise<Place | null> {
+  try {
+    return await geocodePhoton(query, signal);
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    try {
+      return await geocodeNominatim(query, signal);
+    } catch (e2) {
+      if ((e2 as Error).name === "AbortError") throw e2;
+      throw new Error("Couldn't look up that location right now. Please try again in a moment.");
+    }
+  }
 }
 
 function haversineKm(aLat: number, aLon: number, bLat: number, bLon: number) {
