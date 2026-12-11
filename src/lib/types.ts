@@ -11,6 +11,7 @@ export interface Expense {
   id: string; trip_id: string; description: string; amount_cents: number; currency: string; category: string;
   expense_date: string; notes: string | null; split_type: "equal" | "exact" | "percent"; created_by: string;
   updated_by: string | null; deleted_at: string | null; created_at: string; updated_at: string;
+  receipt_path?: string | null;
   payers: { member_id: string; amount_cents: number }[];
   participants: { member_id: string; share_cents: number; percent: number | null }[];
 }
@@ -43,3 +44,18 @@ export interface StayIdea {
   price_checked_at: string | null; note: string | null; status: "idea" | "booked" | "removed"; created_at: string;
 }
 export interface StayVote { stay_id: string; trip_id: string; member_id: string }
+export interface ItineraryItem {
+  id: string; trip_id: string; day: string; start_time: string | null; title: string; location: string | null;
+  notes: string | null; created_by_member: string; created_at: string;
+}
+export type PackingCategory = "clothes" | "toiletries" | "gear" | "documents" | "food" | "tech" | "other";
+export interface PackingItem {
+  id: string; trip_id: string; label: string; category: PackingCategory; claimed_by_member: string | null;
+  packed: boolean; created_by_member: string; created_at: string;
+}
+export interface Poll {
+  id: string; trip_id: string; question: string; allow_multiple: boolean; status: "open" | "closed";
+  created_by_member: string; created_at: string;
+}
+export interface PollOption { id: string; poll_id: string; trip_id: string; label: string; sort_order: number }
+export interface PollVote { poll_id: string; option_id: string; trip_id: string; member_id: string }

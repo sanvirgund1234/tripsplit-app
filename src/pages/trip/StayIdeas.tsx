@@ -33,7 +33,7 @@ export function StayIdeas() {
   }
 
   return (
-    <section className="mb-8">
+    <section>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Places to stay</h2>

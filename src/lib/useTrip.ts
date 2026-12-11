@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeBalances, simplifyDebts } from "@shared/money.ts";
 import { errorMessage, supabase } from "./supabase";
 import { useAuth } from "./auth";
-import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, StayIdea, StayVote, Trip } from "./types";
+import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, ItineraryItem, PackingItem, Poll, PollOption, PollVote, StayIdea, StayVote, Trip } from "./types";
 
 export interface TripData {
   trip: Trip | null;
@@ -16,6 +16,11 @@ export interface TripData {
   activity: Activity[];
   stays: StayIdea[];
   stayVotes: StayVote[];
+  itinerary: ItineraryItem[];
+  packing: PackingItem[];
+  polls: Poll[];
+  pollOptions: PollOption[];
+  pollVotes: PollVote[];
   me: Member | null;
   isOrganizer: boolean;
   balances: Map<string, number>;
@@ -45,6 +50,11 @@ export function useTrip(tripId: string | undefined): TripData {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [stays, setStays] = useState<StayIdea[]>([]);
   const [stayVotes, setStayVotes] = useState<StayVote[]>([]);
+  const [itinerary, setItinerary] = useState<ItineraryItem[]>([]);
+  const [packing, setPacking] = useState<PackingItem[]>([]);
+  const [polls, setPolls] = useState<Poll[]>([]);
+  const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
+  const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
@@ -52,7 +62,7 @@ export function useTrip(tripId: string | undefined): TripData {
 
   const reload = useCallback(async () => {
     if (!tripId || !user) return;
-    const [t, m, e, p, r, j, a, si, sv] = await Promise.all([
+    const [t, m, e, p, r, j, a, si, sv, it, pk, pl, po, pv] = await Promise.all([
       supabase.from("trips").select("*").eq("id", tripId).maybeSingle(),
       supabase.from("trip_members").select("*").eq("trip_id", tripId).order("created_at"),
       supabase.from("expenses").select(EXPENSE_SELECT).eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -62,6 +72,11 @@ export function useTrip(tripId: string | undefined): TripData {
       supabase.from("activity_logs").select("id, trip_id, actor_user_id, action, details, created_at").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(60),
       supabase.from("stay_ideas").select("*").eq("trip_id", tripId).neq("status", "removed").order("created_at"),
       supabase.from("stay_votes").select("stay_id, trip_id, member_id").eq("trip_id", tripId),
+      supabase.from("itinerary_items").select("*").eq("trip_id", tripId).order("day").order("start_time", { nullsFirst: true }),
+      supabase.from("packing_items").select("*").eq("trip_id", tripId).order("created_at"),
+      supabase.from("polls").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
+      supabase.from("poll_options").select("*").eq("trip_id", tripId).order("sort_order"),
+      supabase.from("poll_votes").select("poll_id, option_id, trip_id, member_id").eq("trip_id", tripId),
     ]);
     const firstError = [t, m, e, p, r, j, a].find((x) => x.error)?.error;
     if (firstError) setError(errorMessage(firstError));
@@ -79,6 +94,11 @@ export function useTrip(tripId: string | undefined): TripData {
     // Stay ideas are optional: if the stay tables are not set up yet, the rest of the trip still works.
     setStays(si.error ? [] : ((si.data as StayIdea[]) ?? []));
     setStayVotes(sv.error ? [] : ((sv.data as StayVote[]) ?? []));
+    setItinerary(it.error ? [] : ((it.data as ItineraryItem[]) ?? []));
+    setPacking(pk.error ? [] : ((pk.data as PackingItem[]) ?? []));
+    setPolls(pl.error ? [] : ((pl.data as Poll[]) ?? []));
+    setPollOptions(po.error ? [] : ((po.data as PollOption[]) ?? []));
+    setPollVotes(pv.error ? [] : ((pv.data as PollVote[]) ?? []));
     setLoading(false);
   }, [tripId, user]);
 
@@ -89,7 +109,7 @@ export function useTrip(tripId: string | undefined): TripData {
     if (!tripId || !user) return;
     const schedule = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void reload(), 250); };
     const channel = supabase.channel(`trip-${tripId}`);
-    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests", "stay_ideas", "stay_votes"]) {
+    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests", "stay_ideas", "stay_votes", "itinerary_items", "packing_items", "polls", "poll_options", "poll_votes"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, schedule);
     }
     channel.on("postgres_changes", { event: "*", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, schedule);
@@ -108,10 +128,10 @@ export function useTrip(tripId: string | undefined): TripData {
     const debts = simplifyDebts(balances);
     const names = new Map(allMembers.map((m) => [m.id, m.display_name]));
     return {
-      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, stays, stayVotes, me,
+      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, me,
       isOrganizer: me?.role === "organizer", balances, debts,
       memberName: (id) => (id ? names.get(id) ?? "Former member" : "—"),
       loading, error, live, reload,
     };
-  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, stays, stayVotes, user?.id, loading, error, live, reload]);
+  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, user?.id, loading, error, live, reload]);
 }

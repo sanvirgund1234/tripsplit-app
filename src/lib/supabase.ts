@@ -17,6 +17,7 @@ export function errorMessage(e: unknown): string {
   const anyE = e as { message?: string; error_description?: string; details?: string; context?: unknown };
   const msg = anyE.message || anyE.error_description || "Something went wrong.";
   if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your connection and try again.";
+  if (/Could not find the function|schema cache/i.test(msg)) return "This feature isn't switched on yet. The site owner needs to run the latest database update (see SETUP.md).";
   if (/Anonymous sign-ins are disabled/i.test(msg)) return "Guest sessions are turned off in Supabase (Authentication > Providers > Anonymous).";
   return msg;
 }

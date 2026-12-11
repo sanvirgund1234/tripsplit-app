@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Camera, ChevronDown, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
 import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
 import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
 import { errorMessage, rpc } from "@/lib/supabase";
+import { receiptUrl } from "@/lib/receipts";
 import type { Expense } from "@/lib/types";
 import { Avatar, EmptyState, formatDate, Modal, PageHeader, Spinner, useToast } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
@@ -84,7 +85,7 @@ export default function Expenses() {
                     <span className="font-display text-base font-extrabold leading-none">{formatDate(e.expense_date, { day: "numeric" })}</span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}</div>
+                    <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}{e.receipt_path && <Camera size={13} className="ml-1.5 inline text-slate-400" aria-label="Has receipt" />}</div>
                     <div className="truncate text-xs text-slate-500">
                       <span className="sm:hidden">{formatDate(e.expense_date)} · </span>{categoryLabel(e.category)} · {e.payers.map((p) => memberName(p.member_id)).join(" & ")} paid
                     </div>
@@ -133,6 +134,7 @@ export default function Expenses() {
                       </div>
                     </div>
                     {e.notes && <p className="mt-4 rounded-xl bg-white p-3 text-sm text-slate-600">{e.notes}</p>}
+                    {e.receipt_path && <ReceiptThumb path={e.receipt_path} />}
                     <p className="mt-3 text-xs text-slate-400">
                       Added by {members.find((m) => m.user_id === e.created_by)?.display_name ?? "a member"} · {formatDate(e.created_at)}
                       {e.updated_by && ` · edited ${formatDate(e.updated_at)}`}{e.deleted_at && ` · deleted ${formatDate(e.deleted_at)}`}
@@ -175,6 +177,27 @@ export default function Expenses() {
           <button className="btn bg-red-600 text-white hover:bg-red-700" disabled={deleting} onClick={() => void doDelete()}>{deleting && <Spinner />} Delete</button>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+function ReceiptThumb({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    receiptUrl(path).then((u) => live && setUrl(u)).catch((e) => live && setErr(errorMessage(e)));
+    return () => { live = false; };
+  }, [path]);
+  return (
+    <div className="mt-4">
+      <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">Receipt</h4>
+      {err ? <p className="mt-1 text-sm text-red-600">{err}</p> : !url ? <div className="mt-2"><Spinner /></div> : (
+        <a href={url} target="_blank" rel="noreferrer" className="mt-2 inline-block">
+          <img src={url} alt="Receipt" className="max-h-48 rounded-xl ring-1 ring-slate-200 hover:ring-brand" />
+          <span className="mt-1 block text-xs text-brand">Open full size</span>
+        </a>
+      )}
     </div>
   );
 }

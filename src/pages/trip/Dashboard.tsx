@@ -5,6 +5,7 @@ import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
 import { Avatar, EmptyState, formatDate, Notice, Stat, timeAgo, useToast } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
+import { CountdownBanner } from "./Itinerary";
 
 export const categoryLabel = (id: string) => CATEGORIES.find((c) => c.id === id)?.label ?? "Other";
 
@@ -36,6 +37,11 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
     "stay.booked": `Marked as booked${d.name ? `: ${d.name}` : ""}`,
     "stay.idea": `Unmarked booked${d.name ? `: ${d.name}` : ""}`,
     "stay.removed": `Removed a place to stay${d.name ? `: ${d.name}` : ""}`,
+    "itinerary.added": `Added to the itinerary${d.title ? `: ${d.title}` : ""}`,
+    "poll.created": `Started a poll${d.question ? `: ${d.question}` : ""}`,
+    "poll.closed": `Closed a poll${d.question ? `: ${d.question}` : ""}`,
+    "receipt.added": `Added a receipt photo${d.description ? ` to ${d.description}` : ""}`,
+    "receipt.removed": `Removed a receipt photo${d.description ? ` from ${d.description}` : ""}`,
     "admin.trip_approved": "Trip approved",
     "admin.trip_rejected": "Trip not approved",
   };
@@ -44,7 +50,7 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
 
 export default function Dashboard() {
   const t = useTripContext();
-  const { trip, me, members, expenses, debts, balances, memberName, activity } = t;
+  const { trip, me, members, expenses, debts, balances, memberName, activity, itinerary, polls, pollVotes, packing } = t;
   const toast = useToast();
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(false);
@@ -70,6 +76,24 @@ export default function Dashboard() {
       {params.get("created") && trip.status === "active" && (
         <Notice tone="success"><PartyPopper size={15} className="mr-1 inline" /> Your trip is ready! Share the code <b>{trip.invite_code}</b> with your group so they can join.</Notice>
       )}
+
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <CountdownBanner trip={trip} />
+        <div className="card flex flex-col justify-center gap-1.5 p-4 text-sm">
+          {(() => {
+            const openPolls = polls.filter((p) => p.status === "open" && !pollVotes.some((v) => v.poll_id === p.id && v.member_id === me?.id)).length;
+            const unclaimed = packing.filter((p) => !p.claimed_by_member).length;
+            const base = `/trips/${trip.id}/plan`;
+            return (
+              <>
+                <Link to={base} className="flex items-center justify-between hover:text-brand"><span>🗓️ {itinerary.length ? `${itinerary.length} plans in the itinerary` : "Start the itinerary"}</span><ArrowRight size={14} /></Link>
+                <Link to={`${base}?section=polls`} className="flex items-center justify-between hover:text-brand"><span>🗳️ {openPolls ? `${openPolls} ${openPolls === 1 ? "poll needs" : "polls need"} your vote` : polls.length ? "Polls: you're all caught up" : "Start a poll"}</span><ArrowRight size={14} /></Link>
+                <Link to={`${base}?section=packing`} className="flex items-center justify-between hover:text-brand"><span>🎒 {packing.length ? (unclaimed ? `${unclaimed} packing ${unclaimed === 1 ? "item needs" : "items need"} someone` : "Everything on the packing list is claimed") : "Start the packing list"}</span><ArrowRight size={14} /></Link>
+              </>
+            );
+          })()}
+        </div>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total spent" value={formatMoney(total, trip.currency)} hint={`${expenses.length} expense${expenses.length === 1 ? "" : "s"}`} />

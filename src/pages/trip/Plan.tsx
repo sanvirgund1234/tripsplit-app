@@ -1,7 +1,19 @@
-import { ExternalLink, Map, Plug, Utensils } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { Backpack, BedDouble, CalendarDays, ExternalLink, Map, Plug, Utensils, Vote } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
 import { StayIdeas } from "./StayIdeas";
+import { Itinerary } from "./Itinerary";
+import { Packing } from "./Packing";
+import { Polls } from "./Polls";
+
+const SECTIONS = [
+  { id: "itinerary", label: "Itinerary", icon: CalendarDays },
+  { id: "stays", label: "Stays", icon: BedDouble },
+  { id: "polls", label: "Polls", icon: Vote },
+  { id: "packing", label: "Packing", icon: Backpack },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
 
 /**
  * Stage 6 travel tools. These need real providers (hotel booking APIs, a places API).
@@ -9,8 +21,16 @@ import { StayIdeas } from "./StayIdeas";
  * link out to real search engines for the trip's destination.
  */
 export default function Plan() {
-  const { trip } = useTripContext();
+  const { trip, packing, polls, pollVotes, stays, me } = useTripContext();
+  const [params, setParams] = useSearchParams();
   if (!trip) return null;
+  const section = (SECTIONS.some((x) => x.id === params.get("section")) ? params.get("section") : "itinerary") as SectionId;
+  const badge: Record<SectionId, number | null> = {
+    itinerary: null,
+    stays: stays.length || null,
+    polls: polls.filter((p) => p.status === "open" && !pollVotes.some((v) => v.poll_id === p.id && v.member_id === me?.id)).length || null,
+    packing: packing.filter((p) => !p.claimed_by_member).length || null,
+  };
   const q = encodeURIComponent(trip.destination);
   const cards = [
     {
@@ -26,9 +46,22 @@ export default function Plan() {
   ];
   return (
     <div>
-      <PageHeader title="Plan your trip" subtitle="Find places to stay now. Restaurants and itineraries are coming." />
-      <StayIdeas />
-      <div className="grid gap-5 md:grid-cols-2">
+      <PageHeader title="Plan your trip" subtitle="Your itinerary, places to stay, group polls and packing list, all shared live with the group." />
+      <div className="mb-6 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1">
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" onClick={() => setParams(id === "itinerary" ? {} : { section: id }, { replace: true })}
+            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition ${section === id ? "bg-white text-brand shadow-sm" : "text-slate-600 hover:text-ink"}`}>
+            <Icon size={15} /> {label}
+            {badge[id] != null && <span className={`rounded-full px-1.5 text-[11px] ${section === id ? "bg-brand text-white" : "bg-slate-300 text-slate-700"}`}>{badge[id]}</span>}
+          </button>
+        ))}
+      </div>
+      {section === "itinerary" && <Itinerary />}
+      {section === "stays" && <StayIdeas />}
+      {section === "polls" && <Polls />}
+      {section === "packing" && <Packing />}
+      {section === "itinerary" && (
+      <div className="mt-8 grid gap-5 md:grid-cols-2">
         {cards.map(({ icon: Icon, title, status, body, link }) => (
           <div key={title} className="card flex flex-col p-6">
             <div className="flex items-center justify-between">
@@ -41,6 +74,7 @@ export default function Plan() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

@@ -75,9 +75,9 @@ Until this is done, the AI Assistant page shows a clear "not connected" message 
 
 ## Database updates
 
-If you already ran `setup.sql`, run only the new update files below, once each, in Supabase > SQL Editor > New query:
-
-- `supabase/migrations/20261210000007_stay_ideas.sql` lets members share hotels and resorts with a trip, add the price they found, and like them. Until it runs, Find Stays still works, but "Share to trip" shows a message.
+If you already ran `setup.sql`, run `supabase/update-2026-12-11.sql` once in Supabase > SQL Editor > New query.
+It adds places to stay, the itinerary, the packing list, polls, and receipt photos (a private `receipts` storage bucket).
+It is safe to run more than once. Until it runs, those parts of the site show "isn't switched on yet" instead of breaking.
 
 ## What is intentionally not connected
 

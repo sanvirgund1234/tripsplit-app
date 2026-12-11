@@ -95,7 +95,7 @@ begin
 
   select display_name into v_name from public.trip_members where id = v_me;
   perform public._notify_trip(p_trip, v_uid, 'stay_shared', 'New place to stay',
-    v_name || ' shared ' || btrim(p_name) || ' with ' || v_trip.name, '/trips/' || p_trip || '/plan');
+    v_name || ' shared ' || btrim(p_name) || ' with ' || v_trip.name, '/trips/' || p_trip || '/plan?section=stays');
   perform public._log(p_trip, 'stay.shared', 'stay_idea', v_id, json_build_object('name', btrim(p_name))::jsonb);
   return v_id;
 end $$;

@@ -1,6 +1,8 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CATEGORIES, formatMoney, parseMoneyToCents, splitEqual, splitPercent, validateExpense, type SplitType } from "@shared/money.ts";
 import { errorMessage, reportError, rpc } from "@/lib/supabase";
+import { removeReceipt, uploadReceipt, validateReceipt } from "@/lib/receipts";
+import { Camera, X } from "lucide-react";
 import type { Expense, Member, Trip } from "@/lib/types";
 import { ErrorBox, Modal, Spinner, todayISO, useToast } from "./ui";
 
@@ -42,6 +44,10 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
     Object.fromEntries((expense?.participants ?? []).map((p) => [p.member_id, p.percent != null ? String(p.percent) : ""])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [dropReceipt, setDropReceipt] = useState(false);
+  const preview = useMemo(() => (receipt ? URL.createObjectURL(receipt) : null), [receipt]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const totalCents = parseMoneyToCents(amount) ?? 0;
   const includedMembers = members.filter((m) => included.has(m.id));
@@ -72,6 +78,13 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
     return { payers, participants, problems };
   }, [multiPay, members, payerAmounts, singlePayer, totalCents, splitType, includedMembers, exact, percent]);
 
+  const pickReceipt = (f: File | undefined) => {
+    if (!f) return;
+    const problem = validateReceipt(f);
+    if (problem) { setError(problem); return; }
+    setError(null); setReceipt(f); setDropReceipt(false);
+  };
+
   const toggle = (id: string) => setIncluded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const submit = async (e: FormEvent) => {
@@ -81,12 +94,21 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
     if (computed.problems.length) return setError(computed.problems[0]);
     setBusy(true);
     try {
-      await rpc("save_expense", {
+      const savedId = await rpc<string>("save_expense", {
         p_trip: trip.id, p_expense_id: expense?.id ?? null, p_description: description, p_amount_cents: totalCents,
         p_category: category, p_expense_date: date, p_notes: notes, p_split_type: splitType,
         p_payers: computed.payers, p_participants: computed.participants, p_client_request_id: expense ? null : requestId,
       });
-      toast(expense ? "Expense updated" : "Expense added");
+      const id = savedId || expense?.id;
+      let receiptProblem: string | null = null;
+      if (id && (receipt || dropReceipt)) {
+        try {
+          if (receipt) await uploadReceipt(trip.id, id, receipt, expense?.receipt_path);
+          else if (dropReceipt && expense?.receipt_path) await removeReceipt(id, expense.receipt_path);
+        } catch (re) { receiptProblem = errorMessage(re); reportError("receipt_upload", re); }
+      }
+      if (receiptProblem) toast(`Expense saved, but the receipt didn't upload: ${receiptProblem}`, "error");
+      else toast(expense ? "Expense updated" : "Expense added");
       onSaved?.();
       onClose();
     } catch (err) {
@@ -196,6 +218,29 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
         <div>
           <label className="label" htmlFor="notes">Notes <span className="font-normal text-slate-400">(optional)</span></label>
           <textarea id="notes" className="input" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </div>
+
+        <div>
+          <div className="label">Receipt photo <span className="font-normal text-slate-400">(optional)</span></div>
+          {receipt ? (
+            <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+              <img src={preview ?? undefined} alt="" className="h-12 w-12 rounded-lg object-cover" />
+              <span className="flex-1 truncate">{receipt.name}</span>
+              <button type="button" className="btn-ghost p-1.5" aria-label="Remove photo" onClick={() => setReceipt(null)}><X size={15} /></button>
+            </div>
+          ) : expense?.receipt_path && !dropReceipt ? (
+            <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+              <Camera size={16} className="text-brand" /> <span className="flex-1">A receipt is attached.</span>
+              <label className="btn-secondary cursor-pointer px-2.5 py-1 text-xs">Replace
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickReceipt(e.target.files?.[0])} /></label>
+              <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => setDropReceipt(true)}>Remove</button>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-dashed border-slate-200 p-3 text-sm text-slate-600 hover:border-brand hover:text-brand">
+              <Camera size={16} /> {dropReceipt ? "Receipt will be removed. Tap to add a new photo instead." : "Snap or upload a photo of the receipt"}
+              <input type="file" accept="image/*" className="hidden" onChange={(e) => pickReceipt(e.target.files?.[0])} />
+            </label>
+          )}
         </div>
 
         {error && <ErrorBox message={error} />}

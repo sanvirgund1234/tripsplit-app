@@ -160,3 +160,45 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
 select 'outsider sees stays' t, count(*) from stay_ideas; -- 0
 select pg_temp.expect_error($$select public.toggle_stay_vote((select v::uuid from ctx where k='stay'))$$, 'not allowed');
 reset role;
+
+-- itinerary / packing / polls / receipts
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into ctx select 'iti', public.save_itinerary_item((select trip from ids), null, '2027-01-11', '19:30', 'Dinner at Joe''s', 'South Beach', null);
+select pg_temp.expect_error($$select public.save_itinerary_item((select trip from ids), null, '2027-03-01', null, 'Too late', null, null)$$, 'during the trip');
+insert into ctx select 'pack', public.add_packing_item((select trip from ids), 'Sunscreen', 'toiletries', true);
+insert into ctx select 'pack2', public.add_packing_item((select trip from ids), 'Speaker', 'tech', false);
+insert into ctx select 'poll', public.create_poll((select trip from ids), 'Dinner Friday?', array['Sushi','Tacos','tacos',' '], false);
+select 'poll options (dedupe)' t, count(*) from poll_options where poll_id = (select v::uuid from ctx where k='poll'); -- 2
+select pg_temp.expect_error($$select public.create_poll((select trip from ids), 'Q', array['Only one'])$$, 'two different');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect_error($$select public.save_itinerary_item((select trip from ids), (select v::uuid from ctx where k='iti'), '2027-01-11', null, 'Hijack', null, null)$$, 'person who added');
+select pg_temp.expect_error($$select public.claim_packing_item((select v::uuid from ctx where k='pack'), true)$$, 'already bringing');
+select pg_temp.expect_error($$select public.set_packing_packed((select v::uuid from ctx where k='pack'), true)$$, 'person bringing');
+select public.set_packing_packed((select v::uuid from ctx where k='pack2'), true);
+select 'C claimed speaker by packing' t, claimed_by_member = (select john from ids) and packed from packing_items where id = (select v::uuid from ctx where k='pack2');
+select pg_temp.expect_error($$select public.delete_packing_item((select v::uuid from ctx where k='pack'))$$, 'person who added');
+select pg_temp.expect_error($$select public.vote_poll((select v::uuid from ctx where k='poll'), (select array_agg(id) from poll_options where poll_id=(select v::uuid from ctx where k='poll')))$$, 'just one');
+select public.vote_poll((select v::uuid from ctx where k='poll'), array[(select id from poll_options where poll_id=(select v::uuid from ctx where k='poll') order by sort_order limit 1)]);
+select public.vote_poll((select v::uuid from ctx where k='poll'), array[(select id from poll_options where poll_id=(select v::uuid from ctx where k='poll') order by sort_order desc limit 1)]);
+select 'C votes after change' t, count(*) from poll_votes where member_id = (select john from ids); -- 1
+select pg_temp.expect_error($$select public.set_poll_status((select v::uuid from ctx where k='poll'), 'closed')$$, 'made the poll');
+select pg_temp.expect_error($$insert into polls(trip_id, question, created_by_member) values ((select trip from ids), 'x', (select john from ids))$$, 'permission');
+-- receipts: only the expense creator or an organizer, and only inside the expense folder
+insert into ctx select 'rexp', public.save_expense((select trip from ids), null, 'Taxi', 3000, 'transport', '2027-01-11', null, 'equal',
+  jsonb_build_array(jsonb_build_object('member_id', (select john from ids), 'amount_cents', 3000)),
+  jsonb_build_array(jsonb_build_object('member_id', (select john from ids), 'share_cents', 1500), jsonb_build_object('member_id', (select sarah from ids), 'share_cents', 1500)), null);
+select pg_temp.expect_error($$select public.set_expense_receipt((select v::uuid from ctx where k='rexp'), 'elsewhere/x.jpg')$$, 'invalid receipt');
+select public.set_expense_receipt((select v::uuid from ctx where k='rexp'), (select trip from ids)::text || '/' || (select v from ctx where k='rexp') || '/r.jpg');
+select 'receipt saved' t, receipt_path is not null from expenses where id = (select v::uuid from ctx where k='rexp');
+select 'C can open receipt folder' t, public.can_access_receipt_folder((select trip from ids)::text);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.set_expense_receipt((select v::uuid from ctx where k='rexp'), null)$$, 'person who added the expense');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.set_poll_status((select v::uuid from ctx where k='poll'), 'closed');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect_error($$select public.vote_poll((select v::uuid from ctx where k='poll'), '{}')$$, 'closed');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select 'outsider sees tools' t, (select count(*) from itinerary_items) + (select count(*) from packing_items) + (select count(*) from polls) + (select count(*) from poll_votes);
+select 'outsider receipt folder' t, public.can_access_receipt_folder((select trip from ids)::text), public.can_access_receipt_folder('../etc');
+reset role;
