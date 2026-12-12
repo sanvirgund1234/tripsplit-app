@@ -45,6 +45,7 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
     "poll.closed": `Closed a poll${d.question ? `: ${d.question}` : ""}`,
     "receipt.added": `Added a receipt photo${d.description ? ` to ${d.description}` : ""}`,
     "receipt.removed": `Removed a receipt photo${d.description ? ` from ${d.description}` : ""}`,
+    "note.added": `Added a trip note${d.title ? `: ${d.title}` : ""}`,
     "budget.updated": d.budget_cents ? "Updated the trip budget" : "Removed the trip budget",
     "admin.trip_approved": "Trip approved",
     "admin.trip_rejected": "Trip not approved",

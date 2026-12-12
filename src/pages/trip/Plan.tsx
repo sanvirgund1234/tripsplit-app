@@ -1,5 +1,5 @@
 import { useSearchParams } from "react-router-dom";
-import { Backpack, BedDouble, CalendarDays, ExternalLink, Images, Map, MapPinned, Plug, Utensils, Vote } from "lucide-react";
+import { Backpack, BedDouble, CalendarDays, ExternalLink, Images, Map, MapPinned, NotebookPen, Plug, Utensils, Vote } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
 import { StayIdeas } from "./StayIdeas";
@@ -8,6 +8,7 @@ import { Packing } from "./Packing";
 import { Polls } from "./Polls";
 import { Photos } from "./Photos";
 import { TripMap } from "./TripMap";
+import { Notes } from "./Notes";
 
 const SECTIONS = [
   { id: "itinerary", label: "Itinerary", icon: CalendarDays },
@@ -16,6 +17,7 @@ const SECTIONS = [
   { id: "polls", label: "Polls", icon: Vote },
   { id: "packing", label: "Packing", icon: Backpack },
   { id: "photos", label: "Photos", icon: Images },
+  { id: "notes", label: "Notes", icon: NotebookPen },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -25,7 +27,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
  * link out to real search engines for the trip's destination.
  */
 export default function Plan() {
-  const { trip, packing, polls, pollVotes, stays, me, pins, photos } = useTripContext();
+  const { trip, packing, polls, pollVotes, stays, me, pins, photos, notes } = useTripContext();
   const [params, setParams] = useSearchParams();
   if (!trip) return null;
   const section = (SECTIONS.some((x) => x.id === params.get("section")) ? params.get("section") : "itinerary") as SectionId;
@@ -33,6 +35,7 @@ export default function Plan() {
     itinerary: null,
     map: pins.length || null,
     photos: photos.length || null,
+    notes: notes.length || null,
     stays: stays.length || null,
     polls: polls.filter((p) => p.status === "open" && !pollVotes.some((v) => v.poll_id === p.id && v.member_id === me?.id)).length || null,
     packing: packing.filter((p) => !p.claimed_by_member).length || null,
@@ -52,7 +55,7 @@ export default function Plan() {
   ];
   return (
     <div>
-      <PageHeader title="Plan your trip" subtitle="Your itinerary, map, places to stay, polls, packing list and photos, all shared live with the group." />
+      <PageHeader title="Plan your trip" subtitle="Your itinerary, map, places to stay, polls, packing list, photos and notes, all shared live with the group." />
       <div className="mb-6 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1">
         {SECTIONS.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" onClick={() => setParams(id === "itinerary" ? {} : { section: id }, { replace: true })}
@@ -68,6 +71,7 @@ export default function Plan() {
       {section === "packing" && <Packing />}
       {section === "map" && <TripMap />}
       {section === "photos" && <Photos />}
+      {section === "notes" && <Notes />}
       {section === "itinerary" && (
       <div className="mt-8 grid gap-5 md:grid-cols-2">
         {cards.map(({ icon: Icon, title, status, body, link }) => (

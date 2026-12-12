@@ -67,3 +67,8 @@ export interface TripPin {
   id: string; trip_id: string; label: string; kind: "stay" | "food" | "activity" | "transport" | "other";
   lat: number; lon: number; address: string | null; note: string | null; created_by_member: string; created_at: string;
 }
+export interface TripNote {
+  id: string; trip_id: string; title: string; body: string; pinned: boolean; created_by_member: string;
+  updated_by_member: string | null; created_at: string; updated_at: string;
+}
+export interface ExpenseComment { id: string; trip_id: string; expense_id: string; member_id: string; body: string; created_at: string }

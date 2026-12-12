@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Camera, ChevronDown, Download, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
+import { Camera, ChevronDown, Download, HandCoins, MessageCircle, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
 import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
 import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
@@ -7,7 +7,7 @@ import { errorMessage, rpc } from "@/lib/supabase";
 import { receiptUrl } from "@/lib/receipts";
 import { csvFilename, download, expensesCsv } from "@/lib/exporters";
 import type { Expense } from "@/lib/types";
-import { Avatar, EmptyState, formatDate, Modal, PageHeader, Spinner, useToast } from "@/components/ui";
+import { Avatar, EmptyState, formatDate, Modal, PageHeader, Spinner, timeAgo, useToast } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
 import { categoryLabel } from "./Dashboard";
 
@@ -89,7 +89,7 @@ export default function Expenses() {
                     <span className="font-display text-base font-extrabold leading-none">{formatDate(e.expense_date, { day: "numeric" })}</span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}{e.receipt_path && <Camera size={13} className="ml-1.5 inline text-slate-400" aria-label="Has receipt" />}</div>
+                    <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}{e.receipt_path && <Camera size={13} className="ml-1.5 inline text-slate-400" aria-label="Has receipt" />}{(() => { const n = t.comments.filter((c) => c.expense_id === e.id).length; return n ? <span className="ml-1.5 inline-flex items-center gap-0.5 text-xs font-normal text-slate-400"><MessageCircle size={12} />{n}</span> : null; })()}</div>
                     <div className="truncate text-xs text-slate-500">
                       <span className="sm:hidden">{formatDate(e.expense_date)} · </span>{e.original_currency && e.original_amount_cents ? `${formatMoney(e.original_amount_cents, e.original_currency)} · ` : ""}{categoryLabel(e.category)} · {e.payers.map((p) => memberName(p.member_id)).join(" & ")} paid
                     </div>
@@ -145,6 +145,7 @@ export default function Expenses() {
                       </p>
                     )}
                     {e.receipt_path && <ReceiptThumb path={e.receipt_path} />}
+                    <Comments expenseId={e.id} canWrite={canWrite && !e.deleted_at} />
                     <p className="mt-3 text-xs text-slate-400">
                       Added by {members.find((m) => m.user_id === e.created_by)?.display_name ?? "a member"} · {formatDate(e.created_at)}
                       {e.updated_by && ` · edited ${formatDate(e.updated_at)}`}{e.deleted_at && ` · deleted ${formatDate(e.deleted_at)}`}
@@ -207,6 +208,52 @@ function ReceiptThumb({ path }: { path: string }) {
           <img src={url} alt="Receipt" className="max-h-48 rounded-xl ring-1 ring-slate-200 hover:ring-brand" />
           <span className="mt-1 block text-xs text-brand">Open full size</span>
         </a>
+      )}
+    </div>
+  );
+}
+
+function Comments({ expenseId, canWrite }: { expenseId: string; canWrite: boolean }) {
+  const { comments, me, isOrganizer, memberName, reload } = useTripContext();
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = comments.filter((c) => c.expense_id === expenseId);
+
+  async function send(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    try { await rpc("add_expense_comment", { p_expense: expenseId, p_body: text }); setText(""); await reload(); }
+    catch (err) { toast(errorMessage(err), "error"); } finally { setBusy(false); }
+  }
+  async function remove(id: string) {
+    try { await rpc("delete_expense_comment", { p_comment: id }); await reload(); } catch (err) { toast(errorMessage(err), "error"); }
+  }
+
+  if (!list.length && !canWrite) return null;
+  return (
+    <div className="mt-4">
+      <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500"><MessageCircle size={13} /> Comments{list.length ? ` (${list.length})` : ""}</h4>
+      {list.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {list.map((c) => (
+            <li key={c.id} className="flex items-start gap-2">
+              <Avatar name={memberName(c.member_id)} size={26} />
+              <div className="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-sm">
+                <div className="flex items-center justify-between gap-2 text-xs"><b>{memberName(c.member_id)}</b><span className="text-slate-400">{timeAgo(c.created_at)}</span></div>
+                <p className="whitespace-pre-wrap break-words text-slate-700">{c.body}</p>
+              </div>
+              {(c.member_id === me?.id || isOrganizer) && <button onClick={() => void remove(c.id)} className="mt-2 text-slate-300 hover:text-red-500" aria-label="Delete comment"><Trash2 size={13} /></button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite && (
+        <form onSubmit={send} className="mt-2 flex gap-2">
+          <input className="input py-2 text-sm" maxLength={1000} value={text} onChange={(ev) => setText(ev.target.value)} placeholder="Ask a question or add context" />
+          <button className="btn-secondary py-2 text-sm" disabled={busy || !text.trim()}>{busy ? <Spinner /> : "Post"}</button>
+        </form>
       )}
     </div>
   );
