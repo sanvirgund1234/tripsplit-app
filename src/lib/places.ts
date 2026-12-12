@@ -210,6 +210,29 @@ export interface PlaceHit extends Place { name: string; address?: string; catego
 
 /** Several search hits for a place name, biased toward a point (the trip destination). */
 export async function searchPlaces(query: string, near?: Place | null, signal?: AbortSignal): Promise<PlaceHit[]> {
+  try {
+    return await searchPhoton(query, near, signal);
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    try { return await searchNominatim(query, near, signal); } catch (e2) {
+      if ((e2 as Error).name === "AbortError") throw e2;
+      throw new Error("Couldn't search places right now. Please try again in a moment, or tap the map to drop a pin.");
+    }
+  }
+}
+
+async function searchNominatim(query: string, near?: Place | null, signal?: AbortSignal): Promise<PlaceHit[]> {
+  const box = near ? `&viewbox=${near.lon - 0.5},${near.lat + 0.5},${near.lon + 0.5},${near.lat - 0.5}` : "";
+  const res = await fetch(`${NOMINATIM}?format=jsonv2&limit=8&addressdetails=1&q=${encodeURIComponent(query)}${box}`, { signal });
+  if (!res.ok) throw new Error(`Place search failed (${res.status})`);
+  const rows = (await res.json()) as { lat: string; lon: string; name?: string; display_name: string; type?: string }[];
+  return rows.map((r) => {
+    const name = r.name || r.display_name.split(",")[0];
+    return { lat: Number(r.lat), lon: Number(r.lon), name, label: name, address: r.display_name, category: r.type?.replace(/_/g, " ") };
+  });
+}
+
+async function searchPhoton(query: string, near?: Place | null, signal?: AbortSignal): Promise<PlaceHit[]> {
   const bias = near ? `&lat=${near.lat}&lon=${near.lon}&location_bias_scale=0.4` : "";
   const res = await fetch(`${PHOTON}?limit=8&q=${encodeURIComponent(query)}${bias}`, { signal });
   if (!res.ok) throw new Error("Couldn't search places right now. Please try again in a moment.");
