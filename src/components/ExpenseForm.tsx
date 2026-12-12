@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CATEGORIES, formatMoney, parseMoneyToCents, splitEqual, splitPercent, validateExpense, type SplitType } from "@shared/money.ts";
 import { errorMessage, reportError, rpc } from "@/lib/supabase";
 import { removeReceipt, uploadReceipt, validateReceipt } from "@/lib/receipts";
+import { convertCents, CURRENCIES, getRate } from "@/lib/fx";
 import { Camera, X } from "lucide-react";
 import type { Expense, Member, Trip } from "@/lib/types";
 import { ErrorBox, Modal, Spinner, todayISO, useToast } from "./ui";
@@ -28,7 +29,11 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
   const toast = useToast();
   const [requestId] = useState(() => crypto.randomUUID());
   const [description, setDescription] = useState(expense?.description ?? "");
-  const [amount, setAmount] = useState(expense ? centsToInput(expense.amount_cents) : "");
+  const [currency, setCurrency] = useState(expense?.original_currency ?? trip.currency);
+  const [amount, setAmount] = useState(expense ? centsToInput(expense.original_amount_cents ?? expense.amount_cents) : "");
+  const [rate, setRate] = useState(expense?.fx_rate ? String(Number(expense.fx_rate)) : "");
+  const [rateInfo, setRateInfo] = useState<string | null>(expense?.fx_source ?? null);
+  const [rateBusy, setRateBusy] = useState(false);
   const [date, setDate] = useState(expense?.expense_date ?? todayISO());
   const [category, setCategory] = useState(expense?.category ?? "food");
   const [notes, setNotes] = useState(expense?.notes ?? "");
@@ -49,7 +54,10 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
   const preview = useMemo(() => (receipt ? URL.createObjectURL(receipt) : null), [receipt]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
-  const totalCents = parseMoneyToCents(amount) ?? 0;
+  const foreign = currency !== trip.currency;
+  const enteredCents = parseMoneyToCents(amount) ?? 0;
+  const rateNum = Math.round(Number(rate) * 1e8) / 1e8;
+  const totalCents = foreign ? (rateNum > 0 ? convertCents(enteredCents, rateNum) : 0) : enteredCents;
   const includedMembers = members.filter((m) => included.has(m.id));
 
   const computed = useMemo(() => {
@@ -78,6 +86,20 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
     return { payers, participants, problems };
   }, [multiPay, members, payerAmounts, singlePayer, totalCents, splitType, includedMembers, exact, percent]);
 
+  useEffect(() => {
+    if (!foreign) { setRateInfo(null); return; }
+    // Keep a saved rate when editing an expense that wasn't changed.
+    if (expense?.original_currency === currency && expense.fx_rate && rate) return;
+    const ac = new AbortController();
+    setRateBusy(true);
+    getRate(currency, trip.currency, date, ac.signal)
+      .then((r) => { setRate(String(r.rate)); setRateInfo(`ECB rate for ${r.date}`); })
+      .catch((e) => { if ((e as Error).name !== "AbortError") { setRateInfo((e as Error).message); } })
+      .finally(() => setRateBusy(false));
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currency, date, foreign]);
+
   const pickReceipt = (f: File | undefined) => {
     if (!f) return;
     const problem = validateReceipt(f);
@@ -91,6 +113,7 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
     e.preventDefault();
     setError(null);
     if (!description.trim()) return setError("Add a description.");
+    if (foreign && !(rateNum > 0)) return setError(`Enter the exchange rate from ${currency} to ${trip.currency}.`);
     if (computed.problems.length) return setError(computed.problems[0]);
     setBusy(true);
     try {
@@ -100,6 +123,12 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
         p_payers: computed.payers, p_participants: computed.participants, p_client_request_id: expense ? null : requestId,
       });
       const id = savedId || expense?.id;
+      if (id && (foreign || expense?.original_currency)) {
+        await rpc("set_expense_fx", {
+          p_expense: id, p_original_currency: foreign ? currency : null, p_original_amount_cents: foreign ? enteredCents : null,
+          p_rate: foreign ? rateNum : null, p_source: foreign ? (rateInfo?.startsWith("ECB") ? `${rateInfo} (Frankfurter)` : "Entered by hand") : null,
+        });
+      }
       let receiptProblem: string | null = null;
       if (id && (receipt || dropReceipt)) {
         try {
@@ -129,13 +158,30 @@ function ExpenseFormInner({ onClose, trip, members, me, expense, onSaved }: Prop
             <input id="desc" className="input" required maxLength={200} placeholder="Dinner at Joe's" value={description} onChange={(e) => setDescription(e.target.value)} autoFocus />
           </div>
           <div>
-            <label className="label" htmlFor="amt">Total ({trip.currency})</label>
-            <input id="amt" className="input text-lg font-bold" required inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <label className="label" htmlFor="amt">Total</label>
+            <div className="flex gap-1.5">
+              <input id="amt" className="input min-w-0 flex-1 text-lg font-bold" required inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <select className="input w-[5.5rem] px-2" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency paid in">
+                {[trip.currency, ...CURRENCIES.filter((c) => c !== trip.currency)].map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
           </div>
           <div>
             <label className="label" htmlFor="date">Date</label>
             <input id="date" type="date" className="input" required value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
+          {foreign && (
+            <div className="rounded-xl bg-brand-50 p-3 text-sm sm:col-span-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>1 {currency} =</span>
+                <input className="input w-28 py-1.5" inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setRateInfo("Entered by hand"); }} aria-label="Exchange rate" />
+                <span>{trip.currency}</span>
+                {rateBusy && <Spinner />}
+                <span className="ml-auto font-bold text-ink">= {formatMoney(totalCents, trip.currency)}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{rateInfo ?? "Looking up the rate…"} · Splits and balances use the {trip.currency} amount.</p>
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label className="label" htmlFor="cat">Category</label>
             <select id="cat" className="input" value={category} onChange={(e) => setCategory(e.target.value)}>

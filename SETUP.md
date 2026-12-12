@@ -75,8 +75,10 @@ Until this is done, the AI Assistant page shows a clear "not connected" message 
 
 ## Database updates
 
-If you already ran `setup.sql`, run `supabase/update-2026-12-11.sql` once in Supabase > SQL Editor > New query.
-It adds places to stay, the itinerary, the packing list, polls, and receipt photos (a private `receipts` storage bucket).
+If you already ran `setup.sql`, run `supabase/update-2026-12-12.sql` once in Supabase > SQL Editor > New query.
+It adds places to stay, the itinerary, the packing list, polls, receipt photos (a private `receipts` bucket),
+the currency converter, payment app links, the budget tracker, the shared photo album (a private `trip-photos` bucket)
+and the trip map. It already includes the earlier 2026-12-11 update, so it is the only file you need.
 It is safe to run more than once. Until it runs, those parts of the site show "isn't switched on yet" instead of breaking.
 
 ## What is intentionally not connected

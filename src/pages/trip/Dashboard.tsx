@@ -42,6 +42,7 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
     "poll.closed": `Closed a poll${d.question ? `: ${d.question}` : ""}`,
     "receipt.added": `Added a receipt photo${d.description ? ` to ${d.description}` : ""}`,
     "receipt.removed": `Removed a receipt photo${d.description ? ` from ${d.description}` : ""}`,
+    "budget.updated": d.budget_cents ? "Updated the trip budget" : "Removed the trip budget",
     "admin.trip_approved": "Trip approved",
     "admin.trip_rejected": "Trip not approved",
   };
@@ -50,7 +51,7 @@ export function describeActivity(action: string, d: Record<string, unknown>, cur
 
 export default function Dashboard() {
   const t = useTripContext();
-  const { trip, me, members, expenses, debts, balances, memberName, activity, itinerary, polls, pollVotes, packing } = t;
+  const { trip, me, members, expenses, debts, balances, memberName, activity, itinerary, polls, pollVotes, packing, pins, photos } = t;
   const toast = useToast();
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(false);
@@ -89,6 +90,8 @@ export default function Dashboard() {
                 <Link to={base} className="flex items-center justify-between hover:text-brand"><span>🗓️ {itinerary.length ? `${itinerary.length} plans in the itinerary` : "Start the itinerary"}</span><ArrowRight size={14} /></Link>
                 <Link to={`${base}?section=polls`} className="flex items-center justify-between hover:text-brand"><span>🗳️ {openPolls ? `${openPolls} ${openPolls === 1 ? "poll needs" : "polls need"} your vote` : polls.length ? "Polls: you're all caught up" : "Start a poll"}</span><ArrowRight size={14} /></Link>
                 <Link to={`${base}?section=packing`} className="flex items-center justify-between hover:text-brand"><span>🎒 {packing.length ? (unclaimed ? `${unclaimed} packing ${unclaimed === 1 ? "item needs" : "items need"} someone` : "Everything on the packing list is claimed") : "Start the packing list"}</span><ArrowRight size={14} /></Link>
+                <Link to={`${base}?section=map`} className="flex items-center justify-between hover:text-brand"><span>📍 {pins.length ? `${pins.length} ${pins.length === 1 ? "place" : "places"} pinned on the map` : "Pin places on the trip map"}</span><ArrowRight size={14} /></Link>
+                <Link to={`${base}?section=photos`} className="flex items-center justify-between hover:text-brand"><span>📸 {photos.length ? `${photos.length} ${photos.length === 1 ? "photo" : "photos"} in the album` : "Start the shared photo album"}</span><ArrowRight size={14} /></Link>
               </>
             );
           })()}

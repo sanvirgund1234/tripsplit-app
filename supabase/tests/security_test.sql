@@ -202,3 +202,35 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
 select 'outsider sees tools' t, (select count(*) from itinerary_items) + (select count(*) from packing_items) + (select count(*) from polls) + (select count(*) from poll_votes);
 select 'outsider receipt folder' t, public.can_access_receipt_folder((select trip from ids)::text), public.can_access_receipt_folder('../etc');
 reset role;
+
+-- currency / handles / budgets / photos / pins
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+-- John's taxi (3000 trip cents) was really 27.64 EUR at 1.0855
+select public.set_expense_fx((select v::uuid from ctx where k='rexp'), 'EUR', 2764, 1.0855, 'ECB via Frankfurter, 2027-01-11');
+select 'fx saved' t, original_currency, original_amount_cents, fx_rate from expenses where id = (select v::uuid from ctx where k='rexp');
+select pg_temp.expect_error($$select public.set_expense_fx((select v::uuid from ctx where k='rexp'), 'EUR', 1000, 1.0855, null)$$, 'does not match');
+select public.set_payment_handles((select trip from ids), '@john-v', '$JohnCash', 'https://paypal.me/johnpp');
+select 'handles' t, venmo, cashapp, paypal from trip_members where id = (select john from ids);
+select pg_temp.expect_error($$select public.set_payment_handles((select trip from ids), 'bad handle!', null, null)$$, 'check');
+select pg_temp.expect_error($$select public.set_trip_budget((select trip from ids), 50000)$$, 'organizers');
+insert into ctx select 'photo', public.add_trip_photo((select trip from ids), (select trip from ids)::text || '/a.jpg', 'Sunset');
+select public.add_trip_photo((select trip from ids), (select trip from ids)::text || '/b.jpg', null);
+select 'photo notifications (1 per hour)' t, count(*) from (select 1) x, lateral (select count(*) c from notifications) n;
+select pg_temp.expect_error($$select public.add_trip_photo((select trip from ids), 'other/../x.jpg', null)$$, 'invalid photo');
+insert into ctx select 'pin', public.add_trip_pin((select trip from ids), 'Joe''s Stone Crab', 'food', 25.77, -80.135, '11 Washington Ave', null);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.delete_trip_photo((select v::uuid from ctx where k='photo'))$$, 'person who added');
+select pg_temp.expect_error($$select public.delete_trip_pin((select v::uuid from ctx where k='pin'))$$, 'person who added');
+select pg_temp.expect_error($$select public.set_expense_fx((select v::uuid from ctx where k='rexp'), null, null, null, null)$$, 'person who added the expense');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.set_trip_budget((select trip from ids), 150000);
+select public.set_category_budget((select trip from ids), 'food', 40000);
+select public.set_category_budget((select trip from ids), 'food', 45000);
+select 'cat budget' t, amount_cents from trip_category_budgets where trip_id = (select trip from ids);
+select 'organizer deletes photo' t, public.delete_trip_photo((select v::uuid from ctx where k='photo')) like '%/a.jpg';
+select public.delete_trip_pin((select v::uuid from ctx where k='pin'));
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select 'outsider sees' t, (select count(*) from trip_photos) + (select count(*) from trip_pins) + (select count(*) from trip_category_budgets);
+select 'outsider folder' t, public.can_access_trip_folder((select trip from ids)::text);
+reset role;

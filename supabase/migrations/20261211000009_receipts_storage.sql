@@ -13,5 +13,7 @@ create policy "receipts upload trip members" on storage.objects for insert to au
   with check (bucket_id = 'receipts' and public.can_access_receipt_folder((storage.foldername(name))[1]));
 
 drop policy if exists "receipts delete trip members" on storage.objects;
+-- Delete: your own uploads, or files no longer attached to an expense (detaching has its own permission check).
 create policy "receipts delete trip members" on storage.objects for delete to authenticated
-  using (bucket_id = 'receipts' and public.can_access_receipt_folder((storage.foldername(name))[1]));
+  using (bucket_id = 'receipts' and public.can_access_receipt_folder((storage.foldername(name))[1])
+         and (owner = auth.uid() or not exists (select 1 from public.expenses e where e.receipt_path = storage.objects.name)));

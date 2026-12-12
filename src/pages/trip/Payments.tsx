@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { cleanHandle, handleError, payLinks } from "@/lib/payLinks";
 import { BellRing, CheckCircle2, CircleDollarSign, HandCoins, Inbox, Send, XCircle } from "lucide-react";
 import { formatMoney } from "@shared/money.ts";
 import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
@@ -52,6 +53,8 @@ export default function Payments() {
         A payment only reduces a debt after <b>the person who received it confirms</b>. Clicking "I paid" alone never marks a debt as paid.
       </Notice>
 
+      {active && me && <PayHandlesCard />}
+
       {needsMyConfirmation.length > 0 && (
         <section className="card border-amber-200 p-5 sm:p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold"><Inbox size={18} /> Confirm payments you received</h2>
@@ -84,7 +87,9 @@ export default function Payments() {
                 <li key={d.to} className="rounded-2xl bg-rose-50/60 p-4">
                   <div className="flex items-center gap-3">
                     <Avatar name={memberName(d.to)} size={34} />
-                    <div className="flex-1"><div className="text-sm font-semibold">{memberName(d.to)}</div></div>
+                    <div className="flex-1"><div className="text-sm font-semibold">{memberName(d.to)}</div>
+                      {(() => { const m = members.find((x) => x.id === d.to); const l = m ? payLinks(m, d.amount_cents, trip.currency, "") : []; return l.length ? <div className="text-xs text-slate-500">Takes {l.map((x) => x.label).join(", ")}</div> : null; })()}
+                    </div>
                     <div className="font-display text-lg font-extrabold text-rose-600">{formatMoney(d.amount_cents, trip.currency)}</div>
                   </div>
                   {active && <button className="btn-primary mt-3 w-full py-2" onClick={() => setDialog({ mode: "paid", otherMemberId: d.to, amountCents: d.amount_cents })}><HandCoins size={16} /> Pay now</button>}
@@ -206,5 +211,50 @@ export default function Payments() {
 
       <PaymentDialog state={dialog} onClose={() => setDialog(null)} trip={trip} members={members} me={me} onDone={() => void t.reload()} />
     </div>
+  );
+}
+
+function PayHandlesCard() {
+  const { trip, me, reload } = useTripContext();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState({ venmo: me?.venmo ?? "", cashapp: me?.cashapp ?? "", paypal: me?.paypal ?? "" });
+  const [busy, setBusy] = useState(false);
+  if (!trip || !me) return null;
+  const saved = [me.venmo && `Venmo @${me.venmo}`, me.cashapp && `Cash App $${me.cashapp}`, me.paypal && `PayPal ${me.paypal}`].filter(Boolean);
+  const clean = { venmo: cleanHandle("venmo", v.venmo), cashapp: cleanHandle("cashapp", v.cashapp), paypal: cleanHandle("paypal", v.paypal) };
+  const err = handleError("venmo", clean.venmo) ?? handleError("cashapp", clean.cashapp) ?? handleError("paypal", clean.paypal);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (err) return;
+    setBusy(true);
+    try {
+      await rpc("set_payment_handles", { p_trip: trip!.id, p_venmo: clean.venmo, p_cashapp: clean.cashapp, p_paypal: clean.paypal });
+      toast("Payment apps saved"); setOpen(false); await reload();
+    } catch (e2) { toast(errorMessage(e2), "error"); } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">How people can pay you</h2>
+          <p className="text-sm text-slate-500">{saved.length ? saved.join(" · ") : "Add your Venmo, Cash App or PayPal so friends get a one-tap Pay button with the amount filled in."}</p>
+        </div>
+        {!open && <button type="button" className="btn-secondary py-2" onClick={() => { setV({ venmo: me.venmo ?? "", cashapp: me.cashapp ?? "", paypal: me.paypal ?? "" }); setOpen(true); }}>{saved.length ? "Edit" : "Add payment apps"}</button>}
+      </div>
+      {open && (
+        <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-3">
+          <label className="block"><span className="label">Venmo username</span><input className="input" placeholder="@your-name" maxLength={40} value={v.venmo} onChange={(e) => setV({ ...v, venmo: e.target.value })} /></label>
+          <label className="block"><span className="label">Cash App $Cashtag</span><input className="input" placeholder="$yourname" maxLength={30} value={v.cashapp} onChange={(e) => setV({ ...v, cashapp: e.target.value })} /></label>
+          <label className="block"><span className="label">PayPal.Me name</span><input className="input" placeholder="paypal.me/yourname" maxLength={60} value={v.paypal} onChange={(e) => setV({ ...v, paypal: e.target.value })} /></label>
+          <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2">
+            <p className={`text-xs ${err ? "text-red-600" : "text-slate-500"}`}>{err ?? "Only people in this trip can see these. Leave a box empty to remove it."}</p>
+            <div className="flex gap-2"><button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary" disabled={busy || !!err}>{busy && <Spinner />} Save</button></div>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

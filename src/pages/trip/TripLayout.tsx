@@ -13,7 +13,7 @@ const TABS = [
   { to: "expenses", label: "Expenses" },
   { to: "members", label: "Members" },
   { to: "payments", label: "Payments" },
-  { to: "analytics", label: "Analytics" },
+  { to: "analytics", label: "Budget & stats" },
   { to: "plan", label: "Plan" },
 ];
 

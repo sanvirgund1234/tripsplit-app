@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeBalances, simplifyDebts } from "@shared/money.ts";
 import { errorMessage, supabase } from "./supabase";
 import { useAuth } from "./auth";
-import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, ItineraryItem, PackingItem, Poll, PollOption, PollVote, StayIdea, StayVote, Trip } from "./types";
+import type { Activity, Expense, JoinRequest, Member, Payment, PaymentRequest, ItineraryItem, PackingItem, Poll, PollOption, PollVote, CategoryBudget, TripPhoto, TripPin, StayIdea, StayVote, Trip } from "./types";
 
 export interface TripData {
   trip: Trip | null;
@@ -21,6 +21,9 @@ export interface TripData {
   polls: Poll[];
   pollOptions: PollOption[];
   pollVotes: PollVote[];
+  categoryBudgets: CategoryBudget[];
+  photos: TripPhoto[];
+  pins: TripPin[];
   me: Member | null;
   isOrganizer: boolean;
   balances: Map<string, number>;
@@ -55,6 +58,9 @@ export function useTrip(tripId: string | undefined): TripData {
   const [polls, setPolls] = useState<Poll[]>([]);
   const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
+  const [categoryBudgets, setCategoryBudgets] = useState<CategoryBudget[]>([]);
+  const [photos, setPhotos] = useState<TripPhoto[]>([]);
+  const [pins, setPins] = useState<TripPin[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
@@ -62,7 +68,7 @@ export function useTrip(tripId: string | undefined): TripData {
 
   const reload = useCallback(async () => {
     if (!tripId || !user) return;
-    const [t, m, e, p, r, j, a, si, sv, it, pk, pl, po, pv] = await Promise.all([
+    const [t, m, e, p, r, j, a, si, sv, it, pk, pl, po, pv, cb, ph, pn] = await Promise.all([
       supabase.from("trips").select("*").eq("id", tripId).maybeSingle(),
       supabase.from("trip_members").select("*").eq("trip_id", tripId).order("created_at"),
       supabase.from("expenses").select(EXPENSE_SELECT).eq("trip_id", tripId).order("expense_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -77,6 +83,9 @@ export function useTrip(tripId: string | undefined): TripData {
       supabase.from("polls").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
       supabase.from("poll_options").select("*").eq("trip_id", tripId).order("sort_order"),
       supabase.from("poll_votes").select("poll_id, option_id, trip_id, member_id").eq("trip_id", tripId),
+      supabase.from("trip_category_budgets").select("*").eq("trip_id", tripId),
+      supabase.from("trip_photos").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }),
+      supabase.from("trip_pins").select("*").eq("trip_id", tripId).order("created_at"),
     ]);
     const firstError = [t, m, e, p, r, j, a].find((x) => x.error)?.error;
     if (firstError) setError(errorMessage(firstError));
@@ -99,6 +108,9 @@ export function useTrip(tripId: string | undefined): TripData {
     setPolls(pl.error ? [] : ((pl.data as Poll[]) ?? []));
     setPollOptions(po.error ? [] : ((po.data as PollOption[]) ?? []));
     setPollVotes(pv.error ? [] : ((pv.data as PollVote[]) ?? []));
+    setCategoryBudgets(cb.error ? [] : ((cb.data as CategoryBudget[]) ?? []));
+    setPhotos(ph.error ? [] : ((ph.data as TripPhoto[]) ?? []));
+    setPins(pn.error ? [] : ((pn.data as TripPin[]) ?? []));
     setLoading(false);
   }, [tripId, user]);
 
@@ -109,7 +121,7 @@ export function useTrip(tripId: string | undefined): TripData {
     if (!tripId || !user) return;
     const schedule = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void reload(), 250); };
     const channel = supabase.channel(`trip-${tripId}`);
-    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests", "stay_ideas", "stay_votes", "itinerary_items", "packing_items", "polls", "poll_options", "poll_votes"]) {
+    for (const table of ["expenses", "expense_payers", "expense_participants", "payments", "payment_requests", "trip_members", "join_requests", "stay_ideas", "stay_votes", "itinerary_items", "packing_items", "polls", "poll_options", "poll_votes", "trip_category_budgets", "trip_photos", "trip_pins"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, schedule);
     }
     channel.on("postgres_changes", { event: "*", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, schedule);
@@ -128,10 +140,10 @@ export function useTrip(tripId: string | undefined): TripData {
     const debts = simplifyDebts(balances);
     const names = new Map(allMembers.map((m) => [m.id, m.display_name]));
     return {
-      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, me,
+      trip, members, allMembers, expenses, deletedExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, categoryBudgets, photos, pins, me,
       isOrganizer: me?.role === "organizer", balances, debts,
       memberName: (id) => (id ? names.get(id) ?? "Former member" : "—"),
       loading, error, live, reload,
     };
-  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, user?.id, loading, error, live, reload]);
+  }, [trip, allMembers, rawExpenses, payments, requests, joinRequests, activity, stays, stayVotes, itinerary, packing, polls, pollOptions, pollVotes, categoryBudgets, photos, pins, user?.id, loading, error, live, reload]);
 }

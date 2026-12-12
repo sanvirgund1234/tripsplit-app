@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { formatMoney, parseMoneyToCents } from "@shared/money.ts";
 import { errorMessage, rpc } from "@/lib/supabase";
+import { payLinks } from "@/lib/payLinks";
+import { ExternalLink } from "lucide-react";
 import type { Member, Trip } from "@/lib/types";
 import { ErrorBox, Modal, Spinner, useToast } from "./ui";
 
@@ -86,6 +88,7 @@ function Inner({ state, onClose, trip, members, me, onDone }: {
           <input id="pm-amt" className="input text-lg font-bold" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
           {state.amountCents ? <p className="mt-1 text-xs text-slate-500">Suggested: {formatMoney(state.amountCents, trip.currency)}</p> : null}
         </div>
+        {state.mode === "paid" && <PayApps member={others.find((m) => m.id === other)} cents={parseMoneyToCents(amount) ?? 0} trip={trip} label={state.expenseLabel} />}
         <div>
           <label className="label" htmlFor="pm-note">{state.mode === "request" ? "Message" : "Note"} <span className="font-normal text-slate-400">(optional)</span></label>
           <input id="pm-note" className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={state.mode === "paid" ? "e.g. Sent with PayPal" : ""} />
@@ -98,5 +101,24 @@ function Inner({ state, onClose, trip, members, me, onDone }: {
         </div>
       </form>
     </Modal>
+  );
+}
+
+function PayApps({ member, cents, trip, label }: { member?: Member; cents: number; trip: Trip; label?: string }) {
+  if (!member) return null;
+  const links = payLinks(member, cents, trip.currency, `TripSplit: ${label ?? trip.name}`);
+  if (!links.length) return <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">{member.display_name} hasn't added Venmo, Cash App or PayPal on the Payments page yet.</p>;
+  return (
+    <div className="rounded-xl border border-slate-200 p-3">
+      <div className="text-xs font-semibold text-slate-600">Send it with</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {links.map((l) => (
+          <a key={l.app} href={l.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold text-white" style={{ background: l.color }}>
+            {l.label} <ExternalLink size={13} />
+          </a>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">This opens the app with the amount filled in. TripSplit can't see the transfer, so come back and tap <b>Record payment</b>. {member.display_name} then confirms they got it.</p>
+    </div>
   );
 }

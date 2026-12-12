@@ -205,3 +205,20 @@ export function bookingLinks(stay: Stay, area: string, checkin?: string, checkou
 export const KIND_LABEL: Record<StayKind, string> = {
   hotel: "Hotel", resort: "Resort", motel: "Motel", guest_house: "Guest house / B&B", hostel: "Hostel", apartment: "Apartment",
 };
+
+export interface PlaceHit extends Place { name: string; address?: string; category?: string }
+
+/** Several search hits for a place name, biased toward a point (the trip destination). */
+export async function searchPlaces(query: string, near?: Place | null, signal?: AbortSignal): Promise<PlaceHit[]> {
+  const bias = near ? `&lat=${near.lat}&lon=${near.lon}&location_bias_scale=0.4` : "";
+  const res = await fetch(`${PHOTON}?limit=8&q=${encodeURIComponent(query)}${bias}`, { signal });
+  if (!res.ok) throw new Error("Couldn't search places right now. Please try again in a moment.");
+  const json = (await res.json()) as { features: PhotonFeature[] };
+  return (json.features ?? []).map((f) => {
+    const p = f.properties;
+    const street = [p.housenumber, p.street].filter(Boolean).join(" ");
+    const address = [street, p.city, p.state, p.country].filter(Boolean).join(", ") || undefined;
+    const name = p.name || street || p.city || query;
+    return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], name, label: [name, p.city].filter(Boolean).join(", "), address, category: p.osm_value?.replace(/_/g, " ") };
+  });
+}

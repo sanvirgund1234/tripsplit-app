@@ -4,11 +4,11 @@ const BUCKET = "receipts";
 const MAX_SIDE = 1800;
 
 /** Shrinks big phone photos to a sensible JPEG before upload. Falls back to the original file if the browser can't decode it (e.g. HEIC outside Safari). */
-async function shrink(file: File): Promise<Blob> {
+export async function shrink(file: File, maxSide = MAX_SIDE): Promise<Blob> {
   if (!file.type.startsWith("image/") || file.size < 700_000) return file;
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);

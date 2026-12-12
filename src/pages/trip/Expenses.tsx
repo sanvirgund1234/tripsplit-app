@@ -87,7 +87,7 @@ export default function Expenses() {
                   <div className="min-w-0 flex-1">
                     <div className={`truncate font-semibold ${e.deleted_at ? "line-through text-slate-400" : ""}`}>{e.description}{e.receipt_path && <Camera size={13} className="ml-1.5 inline text-slate-400" aria-label="Has receipt" />}</div>
                     <div className="truncate text-xs text-slate-500">
-                      <span className="sm:hidden">{formatDate(e.expense_date)} · </span>{categoryLabel(e.category)} · {e.payers.map((p) => memberName(p.member_id)).join(" & ")} paid
+                      <span className="sm:hidden">{formatDate(e.expense_date)} · </span>{e.original_currency && e.original_amount_cents ? `${formatMoney(e.original_amount_cents, e.original_currency)} · ` : ""}{categoryLabel(e.category)} · {e.payers.map((p) => memberName(p.member_id)).join(" & ")} paid
                     </div>
                   </div>
                   <div className="text-right">
@@ -134,6 +134,12 @@ export default function Expenses() {
                       </div>
                     </div>
                     {e.notes && <p className="mt-4 rounded-xl bg-white p-3 text-sm text-slate-600">{e.notes}</p>}
+                    {e.original_currency && e.original_amount_cents && (
+                      <p className="mt-4 rounded-xl bg-white p-3 text-sm text-slate-600">
+                        💱 Paid {formatMoney(e.original_amount_cents, e.original_currency)} at 1 {e.original_currency} = {Number(e.fx_rate)} {trip.currency}
+                        {e.fx_source && <span className="text-slate-400"> · {e.fx_source}</span>}
+                      </p>
+                    )}
                     {e.receipt_path && <ReceiptThumb path={e.receipt_path} />}
                     <p className="mt-3 text-xs text-slate-400">
                       Added by {members.find((m) => m.user_id === e.created_by)?.display_name ?? "a member"} · {formatDate(e.created_at)}

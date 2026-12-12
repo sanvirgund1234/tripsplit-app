@@ -5,6 +5,7 @@ import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import { hasFeature, useAuth } from "@/lib/auth";
 import { EmptyState, formatDate, PageHeader, Stat } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
+import { BudgetTracker } from "./Budget";
 
 const PALETTE = ["#2563EB", "#10B981", "#F59E0B", "#8B5CF6", "#EC4899", "#06B6D4", "#64748B", "#EF4444", "#84CC16"];
 
@@ -28,7 +29,7 @@ export default function Analytics() {
   const total = expenses.reduce((a, e) => a + e.amount_cents, 0);
 
   if (expenses.length === 0) {
-    return <><PageHeader title="Analytics" /><EmptyState icon={<Lock />} title="No data yet" body="Charts appear once your group adds expenses." /></>;
+    return <div className="space-y-6"><PageHeader title="Budget & analytics" /><BudgetTracker /><EmptyState icon={<Lock />} title="No spending yet" body="Charts appear once your group adds expenses." /></div>;
   }
 
   const byCategory = CATEGORIES.map((c) => ({ name: c.label, cents: expenses.filter((e) => e.category === c.id).reduce((a, e) => a + e.amount_cents, 0) }))
@@ -49,7 +50,7 @@ export default function Analytics() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Analytics" subtitle={`Where the money went on ${trip.name}`} />
+      <PageHeader title="Budget & analytics" subtitle={`Where the money went on ${trip.name}`} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total spent" value={money(total)} />
         <Stat label="Per person" value={money(Math.round(total / Math.max(members.length, 1)))} hint="Average share" />
@@ -57,15 +58,7 @@ export default function Analytics() {
         <Stat label="Biggest expense" value={money(biggest.amount_cents)} hint={biggest.description} />
       </div>
 
-      {trip.budget_cents && (
-        <div className="card p-5 sm:p-6">
-          <div className="flex justify-between text-sm font-semibold"><span>Budget</span><span>{money(total)} / {money(trip.budget_cents)}</span></div>
-          <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
-            <div className={`h-full rounded-full ${total > trip.budget_cents ? "bg-rose-500" : "bg-mint"}`} style={{ width: `${Math.min(100, (total / trip.budget_cents) * 100)}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-slate-500">{total > trip.budget_cents ? `${money(total - trip.budget_cents)} over budget` : `${money(trip.budget_cents - total)} left`}</p>
-        </div>
-      )}
+      <BudgetTracker />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card p-5 sm:p-6">
