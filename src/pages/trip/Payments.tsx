@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { cleanHandle, handleError, payLinks } from "@/lib/payLinks";
-import { BellRing, CheckCircle2, CircleDollarSign, HandCoins, Inbox, Send, XCircle } from "lucide-react";
+import { BellRing, CheckCircle2, Copy, CircleDollarSign, HandCoins, Inbox, Send, XCircle } from "lucide-react";
 import { formatMoney } from "@shared/money.ts";
 import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
 import { errorMessage, rpc } from "@/lib/supabase";
@@ -40,6 +40,16 @@ export default function Payments() {
   const outgoingRequests = requests.filter((r) => r.status === "open" && r.requester_member_id === me?.id);
   const expenseName = (id: string | null) => (id ? expenses.find((e) => e.id === id)?.description : undefined);
 
+  async function copySettlePlan() {
+    const lines = debts.map((d) => {
+      const m = members.find((x) => x.id === d.to);
+      const apps = m ? [m.venmo && `Venmo @${m.venmo}`, m.cashapp && `Cash App $${m.cashapp}`, m.paypal && `paypal.me/${m.paypal}`].filter(Boolean) : [];
+      return `• ${memberName(d.from)} pays ${memberName(d.to)} ${formatMoney(d.amount_cents, trip!.currency)}${apps.length ? ` (${apps.join(", ")})` : ""}`;
+    });
+    const text = `${trip!.name}: how to settle up\n${lines.join("\n")}\n\nAfter you pay, tap "I paid" in TripSplit so they can confirm it: ${location.origin}${location.pathname}`;
+    try { await navigator.clipboard.writeText(text); toast("Settle-up plan copied"); } catch { toast("Couldn't copy. Try again.", "error"); }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title="Payments" subtitle="Settle up and keep a verified record of who paid whom."
@@ -76,6 +86,13 @@ export default function Payments() {
             ))}
           </ul>
         </section>
+      )}
+
+      {debts.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-sm text-slate-600"><b>{debts.length}</b> {debts.length === 1 ? "payment settles" : "payments settle"} the whole trip.</p>
+          <button className="btn-secondary py-2 text-sm" onClick={() => void copySettlePlan()}><Copy size={15} /> Copy settle-up plan for the group chat</button>
+        </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">

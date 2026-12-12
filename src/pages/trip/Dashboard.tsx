@@ -3,8 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Copy, History, Link2, PartyPopper, Plus, Receipt, Share2 } from "lucide-react";
 import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
-import { Avatar, EmptyState, formatDate, Notice, Stat, timeAgo, useToast } from "@/components/ui";
+import { Avatar, EmptyState, formatDate, Modal, Notice, Stat, timeAgo, useToast } from "@/components/ui";
 import { WeatherCard } from "@/components/WeatherCard";
+import { QrCode } from "@/components/QrCode";
+import { QrCode as QrCodeIcon } from "lucide-react";
 import { useTripContext } from "./TripLayout";
 import { CountdownBanner } from "./Itinerary";
 
@@ -56,6 +58,7 @@ export default function Dashboard() {
   const toast = useToast();
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   if (!trip) return null;
 
   const total = expenses.reduce((a, e) => a + e.amount_cents, 0);
@@ -174,6 +177,7 @@ export default function Dashboard() {
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button className="btn-secondary" onClick={() => void share()}><Share2 size={16} /> Share</button>
                 <button className="btn-secondary" onClick={() => void copy(joinUrl, "Link")}><Link2 size={16} /> Copy link</button>
+                <button className="btn-secondary" onClick={() => setShowQr(true)}><QrCodeIcon size={16} /> QR code</button>
               </div>
               {t.isOrganizer && <Link to="members" className="mt-3 block text-center text-xs font-semibold text-brand">Manage members & secure invite links</Link>}
             </section>
@@ -213,6 +217,13 @@ export default function Dashboard() {
       </div>
 
       <ExpenseForm open={adding} onClose={() => setAdding(false)} trip={trip} members={members} me={me} onSaved={() => void t.reload()} />
+      <Modal open={showQr} onClose={() => setShowQr(false)} title="Scan to join">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <QrCode value={joinUrl} />
+          <div className="font-display text-2xl font-extrabold tracking-[0.3em] text-brand">{trip.invite_code}</div>
+          <p className="text-sm text-slate-500">Friends point their phone camera here to open the join page for <b>{trip.name}</b>.{trip.require_approval ? " You'll approve them before they get in." : ""}</p>
+        </div>
+      </Modal>
     </div>
   );
 }
