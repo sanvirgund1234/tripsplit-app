@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Camera, ChevronDown, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
+import { Camera, ChevronDown, Download, HandCoins, Pencil, Plus, Receipt, Search, Send, Trash2 } from "lucide-react";
 import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
 import PaymentDialog, { type PaymentDialogState } from "@/components/PaymentDialogs";
 import { errorMessage, rpc } from "@/lib/supabase";
 import { receiptUrl } from "@/lib/receipts";
+import { csvFilename, download, expensesCsv } from "@/lib/exporters";
 import type { Expense } from "@/lib/types";
 import { Avatar, EmptyState, formatDate, Modal, PageHeader, Spinner, useToast } from "@/components/ui";
 import { useTripContext } from "./TripLayout";
@@ -49,7 +50,10 @@ export default function Expenses() {
   return (
     <div>
       <PageHeader title="Expenses" subtitle={`${list.length} shown · ${formatMoney(total, trip.currency)}`}
-        actions={canWrite && <button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add expense</button>} />
+        actions={<>
+          {expenses.length > 0 && <button className="btn-secondary" title="Download a spreadsheet of every expense" onClick={() => download(csvFilename(trip), expensesCsv(trip, expenses, memberName, categoryLabel), "text/csv;charset=utf-8")}><Download size={16} /> Export</button>}
+          {canWrite && <button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add expense</button>}
+        </>} />
 
       <div className="card mb-5 grid gap-3 p-4 sm:grid-cols-4">
         <div className="relative sm:col-span-2">

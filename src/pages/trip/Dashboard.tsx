@@ -4,6 +4,7 @@ import { ArrowRight, Copy, History, Link2, PartyPopper, Plus, Receipt, Share2 } 
 import { CATEGORIES, formatMoney } from "@shared/money.ts";
 import ExpenseForm from "@/components/ExpenseForm";
 import { Avatar, EmptyState, formatDate, Notice, Stat, timeAgo, useToast } from "@/components/ui";
+import { WeatherCard } from "@/components/WeatherCard";
 import { useTripContext } from "./TripLayout";
 import { CountdownBanner } from "./Itinerary";
 
@@ -97,6 +98,8 @@ export default function Dashboard() {
           })()}
         </div>
       </div>
+
+      {trip.status !== "archived" && <WeatherCard trip={trip} />}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total spent" value={formatMoney(total, trip.currency)} hint={`${expenses.length} expense${expenses.length === 1 ? "" : "s"}`} />

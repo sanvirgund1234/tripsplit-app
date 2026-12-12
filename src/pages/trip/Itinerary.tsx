@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { CalendarDays, Clock, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, CalendarPlus, Clock, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { EmptyState, ErrorBox, formatDate, Modal, Spinner, useToast } from "@/components/ui";
 import { errorMessage, rpc } from "@/lib/supabase";
 import type { ItineraryItem, Trip } from "@/lib/types";
 import { useTripContext } from "./TripLayout";
+import { download, icsFilename, itineraryIcs } from "@/lib/exporters";
 
 const DAY_MS = 86_400_000;
 
@@ -104,7 +105,10 @@ export function Itinerary() {
           <h2 className="text-lg font-bold">Day by day</h2>
           <p className="text-sm text-slate-500">Anyone in the group can add plans. Everyone sees changes right away.</p>
         </div>
-        {me && <button className="btn-primary shrink-0 py-2 text-sm" onClick={() => setEditing({ day: days.includes(today) ? today : days[0] })}><Plus size={15} /> Add plan</button>}
+        <div className="flex shrink-0 gap-2">
+          <button className="btn-secondary py-2 text-sm" title="Download a calendar file for Google Calendar, Apple Calendar or Outlook" onClick={() => download(icsFilename(trip), itineraryIcs(trip, itinerary), "text/calendar;charset=utf-8")}><CalendarPlus size={15} /> Add to calendar</button>
+          {me && <button className="btn-primary py-2 text-sm" onClick={() => setEditing({ day: days.includes(today) ? today : days[0] })}><Plus size={15} /> Add plan</button>}
+        </div>
       </div>
 
       {itinerary.length === 0 && (
